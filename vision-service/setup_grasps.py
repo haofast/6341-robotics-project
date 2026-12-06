@@ -3,6 +3,8 @@
 
 import argparse
 from contextlib import suppress
+from datetime import datetime
+import shutil
 import faulthandler
 import json
 from pathlib import Path
@@ -10,11 +12,54 @@ import sys
 
 import cv2
 import numpy as np
+from gripper_settings import cube_opening
 
 from moveit_pick import SETUP, URDF
 from pick_block import plan_free_wrist_lift, plan_pick
 from setup import project, save_setup, scan_and_select
-from trace_perimeter import JOINTS, joint_limits, read_pose, save_poses
+from trace_perimeter import JOINTS, follower, joint_limits, read_pose, release_torque, save_poses
+
+
+def selected_cells(args, poses):
+    cells = [tuple(args.cell)] if args.cell is not None else [
+        (r, c) for r in (range(3) if args.row is None else [args.row]) for c in range(6)]
+    if any(not (0 <= r < 3 and 0 <= c < 6) for r, c in cells):
+        raise ValueError("Cell must be within rows 0–2 and columns 0–5.")
+    return [(r, c) for r, c in cells if args.reteach or f"{r},{c}" not in poses]
+
+
+def clear_retaught_correction(output, key):
+    """The captured pose already contains the user's manual position fix."""
+    path = output / "cell_corrections.json"
+    if not path.exists():
+        return
+    data = json.loads(path.read_text())
+    if key not in data.get("cells", {}):
+        return
+    backup = path.with_name(f"cell_corrections.backup-{datetime.now().strftime('%Y%m%d-%H%M%S-%f')}.json")
+    shutil.copy2(path, backup)
+    del data["cells"][key]
+    save_poses(path, data)
+    print(f"Cleared old position offsets for ({key}); backup: {backup}.", flush=True)
+
+
+def release_after_capture(args):
+    if not sys.stdin.isatty():
+        print("Torque left enabled: run interactively to confirm release.", flush=True)
+        return
+    answer = input("Cell saved. Support the arm and cube. Press Enter to release motor torque, "
+                   "or type keep to leave it enabled: ").strip().lower()
+    if answer:
+        print("Torque left enabled.", flush=True)
+        return
+    robot = follower(args.port, args.robot_id)
+    try:
+        # Opening only the bus avoids configuring or enabling motors again.
+        robot.bus.connect()
+        release_torque(robot)
+    finally:
+        if robot.bus.is_connected:
+            robot.bus.disconnect(False)
 
 
 def draw_cell(frame, corners, reference_size, row, column):
@@ -55,7 +100,11 @@ def teach(output, config, args):
     reference_size = np.asarray(board["top_down_frame_size_px"], dtype=float)
     path = output / "pickup_poses.json"
     poses = json.loads(path.read_text()) if path.exists() else {}
-    pending = [(r, c) for r in range(3) for c in range(6) if f"{r},{c}" not in poses]
+    pending = selected_cells(args, poses)
+    if args.reteach and pending and path.exists():
+        backup = path.with_name(f"pickup_poses.backup-{datetime.now().strftime('%Y%m%d-%H%M%S-%f')}.json")
+        shutil.copy2(path, backup)
+        print(f"Previous poses backed up to {backup}.")
     if not pending:
         return
 
@@ -96,6 +145,7 @@ def teach(output, config, args):
                         "lift_mm": 40.0,
                         "gripper_open": 75.0,
                     }
+                    pose["gripper_open"] = cube_opening(pose["gripper_open"], pose["grasp"]["gripper.pos"])
                     _, _, _, descent, lift = plan_pick(pose, model, limits)
                     _, bottom, grasp = descent[-1]
                     plan_free_wrist_lift(grasp, lift[-1][1][2] - bottom[2], model, limits)
@@ -105,7 +155,9 @@ def teach(output, config, args):
                     continue
                 poses[f"{row},{column}"] = pose
                 save_poses(path, poses)
+                clear_retaught_correction(output, f"{row},{column}")
                 print(f"Saved cell ({row},{column}). You can restart teleop for the next cell.", flush=True)
+                release_after_capture(args)
                 break
     finally:
         camera.release()
@@ -117,10 +169,17 @@ def main():
     faulthandler.enable()
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output", type=Path, default=SETUP, help="setup directory to create or resume")
+    selection = parser.add_mutually_exclusive_group()
+    selection.add_argument("--row", type=int, choices=(0, 1, 2), help="teach only this zero-based row")
+    selection.add_argument("--cell", nargs=2, type=int, metavar=("ROW", "COLUMN"),
+                           help="teach just one cell (rows 0–2, columns 0–5)")
+    parser.add_argument("--reteach", action="store_true", help="replace selected existing poses after each accepted capture")
     parser.add_argument("--top-camera", type=int, default=0, help="camera used for a new workspace")
     parser.add_argument("--port", default="/dev/tty.usbmodem5B3E0906941")
     parser.add_argument("--robot-id", default="my_awesome_follower_arm")
     args = parser.parse_args()
+    if args.cell is not None and not (0 <= args.cell[0] < 3 and 0 <= args.cell[1] < 6):
+        parser.error("--cell requires a row from 0 to 2 and column from 0 to 5")
     output = args.output.expanduser().resolve()
     workspace = output / "workspace.json"
     try:
@@ -135,7 +194,7 @@ def main():
         return 130
     except (ImportError, OSError, RuntimeError, ValueError, KeyError, cv2.error) as error:
         parser.exit(1, f"Grasp setup failed: {error}\n")
-    print(f"All 18 cells are taught in {output / 'pickup_poses.json'}.")
+    print(f"Selected cells are taught in {output / 'pickup_poses.json'}.")
     return 0
 
 

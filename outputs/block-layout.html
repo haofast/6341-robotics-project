@@ -1,0 +1,86 @@
+<div id="blocks-362">
+<style>
+#blocks-362{display:grid;gap:16px;color:var(--foreground)}
+#blocks-362 .layers{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:20px}
+#blocks-362 .plane{display:grid;grid-template-columns:24px repeat(6,minmax(0,1fr));gap:4px;margin-top:8px}
+#blocks-362 .cell{aspect-ratio:1;display:flex;align-items:center;justify-content:center;background:var(--muted);border:1px solid var(--border)}
+#blocks-362 .axis{display:flex;align-items:center;justify-content:center;color:var(--muted-foreground)}
+#blocks-362 .legend{display:flex;gap:16px;flex-wrap:wrap}
+#blocks-362 .dot{display:inline-block;width:12px;height:12px;background:var(--color);margin-right:5px}
+#blocks-362 svg{display:block;width:100%;height:auto}
+@media(max-width:520px){#blocks-362 .layers{grid-template-columns:1fr}}
+</style>
+<div class="viz-controls">
+<button class="btn" type="button" id="block-prev" disabled>Previous</button>
+<span id="block-step" class="tabular-nums">Initial layout</span>
+<button class="btn" type="button" id="block-next">Next</button>
+</div>
+<div id="blocks-status" aria-live="polite"></div>
+<svg id="blocks-space" viewBox="0 0 640 300" role="img" aria-label="Perspective view of a six-column, three-row, two-layer workspace"></svg>
+<div class="layers" id="blocks-planes"></div>
+<div class="legend">
+<span><span class="dot" style="--color:var(--red)"></span>R · Red</span>
+<span><span class="dot" style="--color:var(--green)"></span>G · Green</span>
+<span><span class="dot" style="--color:var(--blue)"></span>B · Blue</span>
+<span><span class="dot" style="--color:color-mix(in srgb,var(--red),var(--purple))"></span>P · Pink</span>
+</div>
+<div class="text-small text-muted">X = 0–5, left to right · Z = 0–2, top to bottom · Y = 0–1, bottom to top</div>
+<script>
+(function(){
+const root=document.getElementById('blocks-362'),svg=root.querySelector('#blocks-space');
+const initial=[['R',3,0,2],['G',2,0,2],['B',2,0,1],['P',1,0,2]];
+const states=[[["R", 3, 0, 2], ["G", 2, 0, 2], ["B", 2, 0, 1], ["P", 1, 0, 2]], [["R", 3, 0, 2], ["G", 2, 0, 2], ["P", 1, 0, 2], ["B", 5, 0, 0]], [["G", 2, 0, 2], ["P", 1, 0, 2], ["B", 5, 0, 0], ["R", 1, 0, 1]], [["P", 1, 0, 2], ["B", 5, 0, 0], ["R", 1, 0, 1], ["G", 3, 0, 0]], [["P", 1, 0, 2], ["R", 1, 0, 1], ["G", 3, 0, 0], ["B", 2, 0, 2]], [["P", 1, 0, 2], ["R", 1, 0, 1], ["B", 2, 0, 2], ["G", 1, 1, 2]]];
+const descriptions=[
+'Initial layout · green is blocked along both X and Z.',
+'1. Blue → (5,0,0), temporary. Clears the side needed to place red.',
+'2. Red → (1,0,1), final. Pink is its only horizontal neighbor, along Z.',
+'3. Green → (3,0,0), temporary. Vacates the final destination for blue.',
+'4. Blue → (2,0,2), final. Pink is its only horizontal neighbor, along X.',
+'5. Green → (1,1,2), final, on pink. Every Y = 0 target is complete.'
+];
+let selected=0;
+const colors={R:'var(--red)',G:'var(--green)',B:'var(--blue)',P:'color-mix(in srgb,var(--red),var(--purple))'};
+const names={R:'Red',G:'Green',B:'Blue',P:'Pink'};
+function p(x,z,y){return [60+70*x+38*z,160-12*x+27*z-55*y]}
+function el(tag,attrs,text){let e=document.createElementNS('http://www.w3.org/2000/svg',tag);Object.entries(attrs).forEach(([k,v])=>e.setAttribute(k,v));if(text)e.textContent=text;svg.appendChild(e);return e}
+function line(a,b,opacity){el('line',{x1:a[0],y1:a[1],x2:b[0],y2:b[1],stroke:'var(--border)','stroke-opacity':opacity,'stroke-width':1})}
+function face(points,color,opacity){el('polygon',{points:points.map(q=>q.join(',')).join(' '),fill:color,'fill-opacity':opacity,stroke:'var(--background)','stroke-width':1})}
+function draw(state){
+ const blocks=states[state];
+ selected=state;
+ root.querySelector('#blocks-status').textContent=descriptions[state];
+ root.querySelector('#block-step').textContent=state===0?'Initial layout':'Move '+state+' of 5';
+ root.querySelector('#block-prev').disabled=state===0;
+ root.querySelector('#block-next').disabled=state===5;
+ svg.replaceChildren();
+ for(let y=0;y<=2;y++){for(let x=0;x<=6;x++)line(p(x,0,y),p(x,3,y),y?0.45:1);for(let z=0;z<=3;z++)line(p(0,z,y),p(6,z,y),y?0.45:1)}
+ for(const [x,z] of [[0,0],[6,0],[0,3],[6,3]])line(p(x,z,0),p(x,z,2),0.45);
+ el('text',{x:460,y:70,fill:'var(--muted-foreground)'},'X →');
+ el('text',{x:90,y:270,fill:'var(--muted-foreground)'},'Z ↘');
+ el('text',{x:5,y:60,fill:'var(--muted-foreground)'},'Y ↑');
+ for(const [id,x,y,z] of [...blocks].sort((a,b)=>a[2]-b[2]||a[3]-b[3]||b[1]-a[1])){
+ const a=p(x+.12,z+.12,y+.04),b=p(x+.88,z+.12,y+.04),c=p(x+.88,z+.88,y+.04),d=p(x+.12,z+.88,y+.04),up=q=>[q[0],q[1]-44];
+ face([b,c,up(c),up(b)],colors[id],.7);face([c,d,up(d),up(c)],colors[id],.85);face([up(a),up(b),up(c),up(d)],colors[id],1);
+ const center=p(x+.5,z+.5,y+.04);
+ el('text',{x:center[0],y:center[1]-41,fill:'var(--foreground)','text-anchor':'middle',stroke:'var(--background)','paint-order':'stroke','stroke-width':3},id);
+ }
+ const planes=root.querySelector('#blocks-planes');planes.replaceChildren();
+ for(let y=0;y<2;y++){
+ const section=document.createElement('section'),heading=document.createElement('h3');heading.textContent='Layer Y = '+y;section.appendChild(heading);
+ const grid=document.createElement('div');grid.className='plane';grid.setAttribute('role','img');grid.setAttribute('aria-label','Top-down view of layer '+y);
+ function cell(text,cls){const e=document.createElement('div');e.className=cls;e.textContent=text;grid.appendChild(e);return e}
+ cell('Z/X','axis text-small');for(let x=0;x<6;x++)cell(String(x),'axis');
+ for(let z=0;z<3;z++){cell(String(z),'axis');for(let x=0;x<6;x++){
+ const block=blocks.find(b=>b[1]===x&&b[2]===y&&b[3]===z),e=cell(block?block[0]:'','cell');
+ e.setAttribute('aria-label',(block?names[block[0]]:'Empty')+' at ('+x+','+y+','+z+')');
+ if(block)e.style.background='color-mix(in srgb,'+colors[block[0]]+' 35%,var(--background))';
+ }}
+ section.appendChild(grid);planes.appendChild(section);
+ }
+}
+root.querySelector('#block-prev').addEventListener('click',()=>draw(Math.max(0,selected-1)));
+root.querySelector('#block-next').addEventListener('click',()=>draw(Math.min(5,selected+1)));
+draw(0);
+})();
+</script>
+</div>

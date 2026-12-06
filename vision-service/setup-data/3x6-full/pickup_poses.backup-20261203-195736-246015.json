@@ -1,0 +1,218 @@
+{
+  "0,0": {
+    "grasp": {
+      "shoulder_pan.pos": 26.9010989010989,
+      "shoulder_lift.pos": -13.186813186813186,
+      "elbow_flex.pos": 44.967032967032964,
+      "wrist_flex.pos": 63.20879120879121,
+      "wrist_roll.pos": -31.86813186813187,
+      "gripper.pos": 15.24966261808367
+    },
+    "lift_mm": 40.0,
+    "gripper_open": 20.58029689608637
+  },
+  "0,1": {
+    "grasp": {
+      "shoulder_pan.pos": 17.054945054945055,
+      "shoulder_lift.pos": -12.835164835164836,
+      "elbow_flex.pos": 45.31868131868132,
+      "wrist_flex.pos": 74.28571428571429,
+      "wrist_roll.pos": -44.879120879120876,
+      "gripper.pos": 14.709851551956815
+    },
+    "lift_mm": 40.0,
+    "gripper_open": 20.58029689608637
+  },
+  "0,2": {
+    "grasp": {
+      "shoulder_pan.pos": 0.7032967032967034,
+      "shoulder_lift.pos": -22.76923076923077,
+      "elbow_flex.pos": 52.43956043956044,
+      "wrist_flex.pos": 74.37362637362638,
+      "wrist_roll.pos": -60.0,
+      "gripper.pos": 14.777327935222672
+    },
+    "lift_mm": 40.0,
+    "gripper_open": 20.58029689608637
+  },
+  "0,3": {
+    "grasp": {
+      "shoulder_pan.pos": -17.934065934065934,
+      "shoulder_lift.pos": -22.76923076923077,
+      "elbow_flex.pos": 52.527472527472526,
+      "wrist_flex.pos": 74.37362637362638,
+      "wrist_roll.pos": -78.98901098901099,
+      "gripper.pos": 15.24966261808367
+    },
+    "lift_mm": 40.0,
+    "gripper_open": 20.58029689608637
+  },
+  "0,4": {
+    "grasp": {
+      "shoulder_pan.pos": -32.26373626373626,
+      "shoulder_lift.pos": -25.318681318681318,
+      "elbow_flex.pos": 55.42857142857143,
+      "wrist_flex.pos": 69.45054945054945,
+      "wrist_roll.pos": -95.51648351648352,
+      "gripper.pos": 15.114709851551957
+    },
+    "lift_mm": 40.0,
+    "gripper_open": 20.58029689608637
+  },
+  "0,5": {
+    "grasp": {
+      "shoulder_pan.pos": -48.79120879120879,
+      "shoulder_lift.pos": -13.802197802197803,
+      "elbow_flex.pos": 49.714285714285715,
+      "wrist_flex.pos": 66.54945054945055,
+      "wrist_roll.pos": -109.49450549450549,
+      "gripper.pos": 14.709851551956815
+    },
+    "lift_mm": 40.0,
+    "gripper_open": 20.58029689608637
+  },
+  "1,0": {
+    "grasp": {
+      "shoulder_pan.pos": 18.46153846153846,
+      "shoulder_lift.pos": 5.8901098901098905,
+      "elbow_flex.pos": 28.439560439560438,
+      "wrist_flex.pos": 66.9010989010989,
+      "wrist_roll.pos": -39.956043956043956,
+      "gripper.pos": 14.777327935222672
+    },
+    "lift_mm": 40.0,
+    "gripper_open": 20.58029689608637
+  },
+  "1,1": {
+    "grasp": {
+      "shoulder_pan.pos": 8.615384615384615,
+      "shoulder_lift.pos": -5.186813186813187,
+      "elbow_flex.pos": 36.527472527472526,
+      "wrist_flex.pos": 66.81318681318682,
+      "wrist_roll.pos": -49.97802197802198,
+      "gripper.pos": 14.979757085020243
+    },
+    "lift_mm": 40.0,
+    "gripper_open": 20.58029689608637
+  },
+  "1,2": {
+    "grasp": {
+      "shoulder_pan.pos": -4.043956043956044,
+      "shoulder_lift.pos": -3.78021978021978,
+      "elbow_flex.pos": 37.23076923076923,
+      "wrist_flex.pos": 67.34065934065934,
+      "wrist_roll.pos": -61.23076923076923,
+      "gripper.pos": 14.912280701754385
+    },
+    "lift_mm": 40.0,
+    "gripper_open": 20.58029689608637
+  },
+  "1,3": {
+    "grasp": {
+      "shoulder_pan.pos": -16.439560439560438,
+      "shoulder_lift.pos": -12.131868131868131,
+      "elbow_flex.pos": 42.76923076923077,
+      "wrist_flex.pos": 67.6923076923077,
+      "wrist_roll.pos": -76.87912087912088,
+      "gripper.pos": 14.979757085020243
+    },
+    "lift_mm": 40.0,
+    "gripper_open": 20.58029689608637
+  },
+  "1,4": {
+    "grasp": {
+      "shoulder_pan.pos": -30.24175824175824,
+      "shoulder_lift.pos": -7.56043956043956,
+      "elbow_flex.pos": 40.747252747252745,
+      "wrist_flex.pos": 67.78021978021978,
+      "wrist_roll.pos": -89.71428571428571,
+      "gripper.pos": 14.84480431848853
+    },
+    "lift_mm": 40.0,
+    "gripper_open": 20.58029689608637
+  },
+  "1,5": {
+    "grasp": {
+      "shoulder_pan.pos": -40.61538461538461,
+      "shoulder_lift.pos": 5.0989010989010985,
+      "elbow_flex.pos": 29.054945054945055,
+      "wrist_flex.pos": 67.78021978021978,
+      "wrist_roll.pos": -100.26373626373626,
+      "gripper.pos": 14.777327935222672
+    },
+    "lift_mm": 40.0,
+    "gripper_open": 20.58029689608637
+  },
+  "2,0": {
+    "grasp": {
+      "shoulder_pan.pos": 16.615384615384617,
+      "shoulder_lift.pos": 17.582417582417584,
+      "elbow_flex.pos": 11.208791208791208,
+      "wrist_flex.pos": 69.89010989010988,
+      "wrist_roll.pos": -40.92307692307692,
+      "gripper.pos": 15.24966261808367
+    },
+    "lift_mm": 40.0,
+    "gripper_open": 20.58029689608637
+  },
+  "2,1": {
+    "grasp": {
+      "shoulder_pan.pos": 6.857142857142857,
+      "shoulder_lift.pos": 16.703296703296704,
+      "elbow_flex.pos": 17.978021978021978,
+      "wrist_flex.pos": 68.48351648351648,
+      "wrist_roll.pos": -53.40659340659341,
+      "gripper.pos": 16.194331983805668
+    },
+    "lift_mm": 40.0,
+    "gripper_open": 20.58029689608637
+  },
+  "2,2": {
+    "grasp": {
+      "shoulder_pan.pos": -4.483516483516484,
+      "shoulder_lift.pos": 16.791208791208792,
+      "elbow_flex.pos": 18.505494505494507,
+      "wrist_flex.pos": 68.57142857142857,
+      "wrist_roll.pos": -62.46153846153846,
+      "gripper.pos": 15.789473684210526
+    },
+    "lift_mm": 40.0,
+    "gripper_open": 20.58029689608637
+  },
+  "2,3": {
+    "grasp": {
+      "shoulder_pan.pos": -15.824175824175825,
+      "shoulder_lift.pos": 16.87912087912088,
+      "elbow_flex.pos": 18.32967032967033,
+      "wrist_flex.pos": 68.57142857142857,
+      "wrist_roll.pos": -75.91208791208791,
+      "gripper.pos": 15.856950067476383
+    },
+    "lift_mm": 40.0,
+    "gripper_open": 20.58029689608637
+  },
+  "2,4": {
+    "grasp": {
+      "shoulder_pan.pos": -24.439560439560438,
+      "shoulder_lift.pos": 17.054945054945055,
+      "elbow_flex.pos": 18.153846153846153,
+      "wrist_flex.pos": 68.48351648351648,
+      "wrist_roll.pos": -85.75824175824175,
+      "gripper.pos": 15.92442645074224
+    },
+    "lift_mm": 40.0,
+    "gripper_open": 20.58029689608637
+  },
+  "2,5": {
+    "grasp": {
+      "shoulder_pan.pos": -34.37362637362637,
+      "shoulder_lift.pos": 16.791208791208792,
+      "elbow_flex.pos": 17.89010989010989,
+      "wrist_flex.pos": 67.51648351648352,
+      "wrist_roll.pos": -95.95604395604396,
+      "gripper.pos": 15.587044534412955
+    },
+    "lift_mm": 40.0,
+    "gripper_open": 20.58029689608637
+  }
+}

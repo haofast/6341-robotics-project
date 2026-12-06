@@ -8,6 +8,8 @@ import sys
 import time
 
 import numpy as np
+from gripper_settings import cube_opening
+from cell_corrections import corrected_pose, load_corrections
 
 from trace_perimeter import (
     COARSE_COMMAND_PERIOD_S,
@@ -173,6 +175,7 @@ def plan_pick(poses, model, limits):
     if problems:
         raise ValueError("Adjust the taught poses: " + " and ".join(problems) + ".")
     opened, closed = (float(poses[name][GRIPPER]) for name in ("hover", "grasp"))
+    opened = cube_opening(opened, closed)
     if not 0 <= closed < opened <= 100:
         raise ValueError("Teach a wider gripper opening at hover than at grasp (range 0–100).")
 
@@ -189,6 +192,7 @@ def plan_pick_from_grasp(poses, model, limits):
         raise ValueError("The taught grasp is outside the URDF joint limits.")
     opened = float(poses["gripper_open"])
     closed = float(poses["grasp"][GRIPPER])
+    opened = cube_opening(opened, closed)
     if not 0 <= closed < opened <= 100:
         raise ValueError("Set --gripper-open above the taught grasp opening (range 0–100).")
     lift_mm = float(poses["lift_mm"])
@@ -529,7 +533,8 @@ def main():
             save_poses(args.pickup_poses, poses)
             print(f"Saved pickup poses for ({cell}) to {args.pickup_poses}.")
         else:
-            selected = poses[cell].copy()
+            selected = corrected_pose((args.row, args.column), poses[cell], poses, board, model, limits,
+                                      load_corrections(args.workspace.parent))
             for key, value in (("lift_mm", args.lift_mm), ("gripper_open", args.gripper_open)):
                 if value is not None:
                     if "lift_mm" not in selected:

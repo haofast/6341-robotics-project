@@ -1,0 +1,68 @@
+{
+  "status": "executed",
+  "completed_moves": 3,
+  "blocks": [
+    {
+      "color": "red",
+      "posX": 1,
+      "posY": 0,
+      "posZ": 1
+    },
+    {
+      "color": "green",
+      "posX": 1,
+      "posY": 0,
+      "posZ": 2
+    },
+    {
+      "color": "blue",
+      "posX": 1,
+      "posY": 1,
+      "posZ": 2
+    }
+  ],
+  "moves": [
+    {
+      "color": "red",
+      "from": {
+        "posX": 3,
+        "posY": 0,
+        "posZ": 2
+      },
+      "to": {
+        "posX": 1,
+        "posY": 0,
+        "posZ": 1
+      },
+      "placement": "final"
+    },
+    {
+      "color": "green",
+      "from": {
+        "posX": 2,
+        "posY": 0,
+        "posZ": 2
+      },
+      "to": {
+        "posX": 1,
+        "posY": 0,
+        "posZ": 2
+      },
+      "placement": "final"
+    },
+    {
+      "color": "blue",
+      "from": {
+        "posX": 2,
+        "posY": 0,
+        "posZ": 1
+      },
+      "to": {
+        "posX": 1,
+        "posY": 1,
+        "posZ": 2
+      },
+      "placement": "final"
+    }
+  ]
+}

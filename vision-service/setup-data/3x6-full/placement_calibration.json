@@ -1,0 +1,36 @@
+{
+  "gripper_center_offset_mm": [-11.822881, 6.82985, 0],
+  "gripper_center_offsets_mm": {
+    "2,2": [0, 0, 0]
+  },
+  "gripper_center_note": "Estimated from the reported 0.5-column drift for red (2,3) to (1,1) after a quarter-turn. Uses the tool-frame offset and rotation to correct XY placement centering; release height stays unchanged. Verify physically.",
+  "layers": {
+    "1": [
+      {
+        "row": 0,
+        "drop_row_offset": 0,
+        "drop_column_offset": 0.5,
+        "drop_raise_mm": 3
+      },
+      {
+        "row": 1,
+        "drop_row_offset": 0,
+        "drop_column_offset": 0,
+        "drop_raise_mm": 6.5
+      },
+      {
+        "row": 2,
+        "drop_row_offset": 0.5,
+        "drop_column_offset": 0,
+        "drop_raise_mm": 14
+      }
+    ]
+  },
+  "row_corrections": {
+    "1": {
+      "column_shift_mm": 7.5,
+      "drop_row_offset": 0,
+      "drop_column_offset": 0
+    }
+  }
+}

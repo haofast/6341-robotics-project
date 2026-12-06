@@ -1,0 +1,18 @@
+{
+  "board_signature": "7a227ff4abf7826c55abef57604d8aa6648cdaa5e01aa75226bddcb4c7060d49",
+  "column_direction_base": [
+    -0.45069540501535765,
+    0.8926777984794081
+  ],
+  "reference_axis": "columns",
+  "reference_joints": {
+    "shoulder_pan.pos": -4.571428571428571,
+    "shoulder_lift.pos": -24.0,
+    "elbow_flex.pos": 52.43956043956044,
+    "wrist_flex.pos": 76.83516483516483,
+    "wrist_roll.pos": 115.73626373626374,
+    "gripper.pos": 20.31039136302294
+  },
+  "robot_id": "my_awesome_follower_arm",
+  "description": "Physically align jaw opening with the selected board axis. This calibrates wrist orientation only; taught cell positions stay unchanged."
+}

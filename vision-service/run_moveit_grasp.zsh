@@ -39,4 +39,13 @@ python "$script_dir/moveit_pick.py" "$row" "$column" \
         --targets "$run_dir/targets.json" --export-grasp "$run_dir/grasp.json"
 )
 
-python "$script_dir/run_moveit_empty.py" "$run_dir/grasp.json" --grasp --speed "$speed" --execute
+if [[ "${SO101_PLAN_ONLY:-0}" == 1 ]]; then
+    print "Planning-only test complete. No replay started."
+    exit 0
+fi
+
+replay_args=()
+if [[ "${SO101_BATCH:-0}" == 1 ]]; then
+    replay_args+=(--batch)
+fi
+python "$script_dir/run_moveit_empty.py" "$run_dir/grasp.json" --grasp --speed "$speed" --execute "${replay_args[@]}"
