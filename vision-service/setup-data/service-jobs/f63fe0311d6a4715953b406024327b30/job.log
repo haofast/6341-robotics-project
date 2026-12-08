@@ -1,0 +1,2 @@
+2026-12-07 16:50:56.026 python[81759:2195227] WARNING: AVCaptureDeviceTypeExternal is deprecated for Continuity Cameras. Please use AVCaptureDeviceTypeContinuityCamera and add NSCameraUseContinuityCameraDeviceType to your Info.plist.
+Assembly plan stopped: Ambiguous cube detection at (1, 0); center/separate cubes and resubmit.

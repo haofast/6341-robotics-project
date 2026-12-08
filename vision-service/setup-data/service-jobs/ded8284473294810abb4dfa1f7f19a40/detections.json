@@ -1,0 +1,37 @@
+{
+  "detections": [
+    {
+      "color": "red",
+      "row": 0,
+      "column": 5,
+      "center_px": [
+        675.7,
+        54.9
+      ],
+      "near_cell_boundary": false,
+      "large_region": false
+    },
+    {
+      "color": "green",
+      "row": 1,
+      "column": 2,
+      "center_px": [
+        324.5,
+        174.4
+      ],
+      "near_cell_boundary": false,
+      "large_region": false
+    },
+    {
+      "color": "blue",
+      "row": 1,
+      "column": 3,
+      "center_px": [
+        442.2,
+        169.7
+      ],
+      "near_cell_boundary": false,
+      "large_region": false
+    }
+  ]
+}

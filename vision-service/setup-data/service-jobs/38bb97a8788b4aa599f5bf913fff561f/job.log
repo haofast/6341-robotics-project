@@ -1,0 +1,1 @@
+Assembly plan stopped: No parking pose at /Users/lakki/Desktop/robotics-proj/6341-robotics-project/vision-service/setup-data/3x6-full/parking_pose.json. Teach it first: python vision-service/park_arm.py --teach

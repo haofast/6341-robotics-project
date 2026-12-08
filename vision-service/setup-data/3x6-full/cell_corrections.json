@@ -1,12 +1,4 @@
 {
   "description": "Positive forward_mm increases row away from row 0; positive right_mm decreases column toward column 0. Left is toward column 5. Applied once to original taught poses for pickup and placement.",
-  "cells": {
-    "0,0": {"forward_mm": 5, "right_mm": 12.7},
-    "0,5": {"forward_mm": 4, "right_mm": -2.35},
-    "1,0": {"forward_mm": 4, "right_mm": 5},
-    "1,1": {"forward_mm": 0, "right_mm": 4},
-    "1,3": {"forward_mm": 7, "right_mm": 0},
-    "2,0": {"forward_mm": 12, "right_mm": 7},
-    "2,4": {"forward_mm": 7, "right_mm": 0}
-  }
+  "cells": {}
 }

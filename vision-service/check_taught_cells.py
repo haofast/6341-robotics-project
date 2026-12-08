@@ -6,6 +6,7 @@ Remove cubes for this test. A dry run never opens the camera or USB.
 """
 
 import argparse
+import copy
 from contextlib import redirect_stdout, suppress
 import io
 import json
@@ -18,8 +19,10 @@ import numpy as np
 from moveit_pick import ROOT, URDF
 from pick_block import plan_pick
 from cell_corrections import corrected_pose, load_corrections
+from gripper_settings import cube_grasp
 from grasp_orientation import (calibrated_board, jaw_directions, heading_error_degrees,
-                               orient_grasp, placement_center_offset)
+                               orient_grasp, placement_center_offset, grasp_flex_adjustment, grasp_shoulder_adjustment,
+                               grasp_downward_required, grasp_position_adjustment, select_axis_grasp)
 from trace_perimeter import (JOINTS, follower, hold_after_failure, joint_limits,
                              joint_vector, plan_origin_move, release_torque)
 
@@ -27,7 +30,8 @@ PERIOD = .04
 
 
 def prepare_cells(config, poses, model, limits, row=None, cell=None, clearance=40, corrections=None,
-                  check_turn=False, center_offset=None):
+                  check_turn=False, center_offset=None, flex_adjustment=None, shoulder_adjustment=None,
+                  downward_required=None, position_adjustment=None):
     board = config["board"]
     cells = [(r, c) for r in range(board["rows"]) for c in range(board["columns"])
              if (row is None or row == r) and (cell is None or tuple(cell) == (r, c))]
@@ -45,20 +49,24 @@ def prepare_cells(config, poses, model, limits, row=None, cell=None, clearance=4
             heading = model.forward_kinematics(joint_vector(selected["grasp"]))[:2, 0]
             closest = min(directions, key=lambda axis: heading_error_degrees(heading, directions[axis]))
             perpendicular = "rows" if closest == "columns" else "columns"
-            turned = orient_grasp(selected, (r, c), perpendicular, poses, board, model, limits,
-                                  center_offset_m=center_offset((r, c)) if callable(center_offset) else center_offset)
+            turned = orient_grasp(select_axis_grasp(selected, perpendicular), (r, c), perpendicular, poses, board, model, limits,
+                                  center_offset_m=center_offset((r, c)) if callable(center_offset) else center_offset,
+                                  wrist_flex_offset_deg=flex_adjustment((r,c),perpendicular) if flex_adjustment else 0.,
+                                  shoulder_lift_offset_deg=shoulder_adjustment((r,c),perpendicular) if shoulder_adjustment else 0.,
+                                  point_down=downward_required((r,c),perpendicular) if downward_required else False,
+                                  position_offset_m=position_adjustment((r,c),perpendicular) if position_adjustment else None)
             variants.append((f"90-degree check: jaws along board {perpendicular}", turned))
         for description, variant in variants:
             if "gripper_open" not in variant:
                 variant["gripper_open"] = variant["hover"]["gripper.pos"]
             variant["lift_mm"] = clearance
             with redirect_stdout(io.StringIO()):
-                hover, opened, _, down, up = plan_pick(variant, model, limits)
+                hover, opened, closed, down, up = plan_pick(variant, model, limits)
             grasp = joint_vector(variant["grasp"])
             if not np.allclose(down[-1][2], grasp, atol=1e-8):
                 raise ValueError(f"Descent does not finish at the exact taught joints for ({key}).")
             plans.append({"cell": (r, c), "description": description,
-                          "hover": hover, "grasp": grasp, "open": opened,
+                          "hover": hover, "grasp": grasp, "open": opened, "close": cube_grasp(closed),
                           "down": np.array([hover, *(point[2] for point in down)]),
                           "up": np.array([grasp, *(point[2] for point in up)])})
             if len(plans) > 1:
@@ -184,10 +192,14 @@ def move(robot, knots, opened, args, preview):
 
 def execute(plans, args, model, limits):
     robot, preview = None, None
+    grasp_test=getattr(args,'grasp_test',False)
+    holding_cube=False
     try:
         preview = Preview(args.setup / "workspace.json", not args.no_camera)
-        preview.pause("Remove all cubes, close teleop, and clear the unloaded arm's full sweep. "
-                      "Press Enter to start.", plans[0]["cell"])
+        instruction=(f"Place ONE 1-inch cube centered in cell {plans[0]['cell']}; remove all other cubes. "
+                     if grasp_test else "Remove all cubes. ")
+        preview.pause(instruction+"Close teleop and clear the unloaded arm's full sweep. Press Enter to start.",
+                      plans[0]["cell"])
         robot = follower(args.port, args.robot_id)
         robot.connect(calibrate=False)
         if not robot.is_calibrated:
@@ -206,6 +218,36 @@ def execute(plans, args, model, limits):
             print(f"Commanded taught pickup pose for {cell}. Measured joint differences:", flush=True)
             for name, difference in zip(JOINTS, measured - plan["grasp"]):
                 print(f"  {name}: {difference:+.2f} degrees")
+            actual=model.forward_kinematics(measured)
+            tilt=float(np.rad2deg(np.arccos(np.clip(-actual[2,2],-1,1))))
+            print(f"Encoder-based tool tilt from straight down: {tilt:.2f} degrees.",flush=True)
+            if grasp_test:
+                preview.pause(f"Inspect the rotated gripper around the cube at {cell}. "
+                              "Press Enter to close the gripper; Q cancels.",cell)
+                hold={f'{n}.pos':float(v) for n,v in zip(JOINTS,joint_vector(robot.get_observation()))}
+                hold['gripper.pos']=plan['close']
+                holding_cube=True
+                robot.send_action(hold)
+                time.sleep(.75)
+                print(f"Grasp target: {plan['close']:.2f} calibrated units (same tightening as production).",flush=True)
+                preview.pause("Visually confirm the cube is held and clear to lift. Press Enter to lift.",cell)
+                loaded=copy.copy(args);loaded.speed=min(args.speed,5.)
+                current=joint_vector(robot.get_observation())
+                move(robot,[current,*plan['up'][1:]],plan['close'],loaded,preview)
+                preview.pause("Inspect the lifted cube. Press Enter to lower it back into the SAME cell.",cell)
+                current=joint_vector(robot.get_observation())
+                move(robot,[current,*plan['down'][1:]],plan['close'],loaded,preview)
+                preview.pause("Confirm the cube is resting on the board. Press Enter to open the gripper.",cell)
+                hold={f'{n}.pos':float(v) for n,v in zip(JOINTS,joint_vector(robot.get_observation()))}
+                hold['gripper.pos']=plan['open']
+                robot.send_action(hold)
+                from run_moveit_empty import wait_for_release
+                wait_for_release(robot,hold,plan['open'])
+                holding_cube=False
+                preview.pause("Cube released. Press Enter to lift the empty gripper away.",cell)
+                current=joint_vector(robot.get_observation())
+                move(robot,[current,*plan['up'][1:]],plan['open'],loaded,preview)
+                continue
             preview.pause(f"Inspect cell {cell}: compare the gripper with the highlighted center. "
                           "Press Enter to lift and continue.", cell)
             current = joint_vector(robot.get_observation())
@@ -221,7 +263,8 @@ def execute(plans, args, model, limits):
         if robot is not None and robot.is_connected:
             try:
                 if sys.stdin.isatty() and not input(
-                        "Support the arm. Press Enter to release torque, or type keep to leave it enabled: ").strip():
+                        ("Support the arm AND any held cube. " if holding_cube else "Support the arm. ")+
+                        "Press Enter to release torque, or type keep to leave it enabled: ").strip():
                     release_torque(robot)
                 else:
                     print("Torque left enabled.", flush=True)
@@ -242,10 +285,14 @@ def main():
     parser.add_argument("--taught-angle-only", action="store_true", help="skip the additional 90-degree board-aligned check")
     parser.add_argument("--placement-center-check", action="store_true",
                         help="also apply the estimated placement-only center offset during the rotated check")
+    parser.add_argument("--grasp-test",action="store_true",
+                        help="test only the rotated angle: grip one cube, lift, lower and release in the same cell; requires --cell")
     parser.add_argument("--execute", action="store_true", help="move the arm; otherwise only validate saved poses")
     parser.add_argument("--port", default="/dev/tty.usbmodem5B3E0906941")
     parser.add_argument("--robot-id", default="my_awesome_follower_arm")
     args = parser.parse_args()
+    if args.grasp_test and (args.cell is None or args.taught_angle_only):
+        parser.error('--grasp-test requires --cell ROW COLUMN and the rotated angle check')
     try:
         if not np.isfinite(args.speed) or not 0 < args.speed <= 30:
             raise ValueError("--speed must be in (0, 30] degrees/sec.")
@@ -261,12 +308,24 @@ def main():
         plans = prepare_cells(config, poses, model, limits, args.row, args.cell, args.clearance_mm, corrections,
                               check_turn=not args.taught_angle_only,
                               center_offset=(lambda cell: placement_center_offset(args.setup, cell))
-                              if args.placement_center_check else None)
+                              if args.placement_center_check else None,
+                              flex_adjustment=lambda cell,axis:grasp_flex_adjustment(args.setup,cell,axis),
+                              shoulder_adjustment=lambda cell,axis:grasp_shoulder_adjustment(args.setup,cell,axis),
+                              downward_required=lambda cell,axis:grasp_downward_required(args.setup,cell,axis),
+                              position_adjustment=lambda cell,axis:grasp_position_adjustment(args.setup,cell,axis,
+                                                                                             poses,config['board'],model))
+        if args.grasp_test:
+            plans=[plan for plan in plans if plan['description'].startswith('90-degree check:')]
         print(f"Validated {len(plans)} angle checks in row order, at up to {args.speed:g} degrees/sec.")
         print("Visit order: " + " -> ".join(str(p["cell"]) for p in plans))
-        print("The gripper stays open. Turns finish at hover before descent. Stacking offsets are excluded.")
-        print("Rotated check: " + ("estimated placement-center compensation enabled." if args.placement_center_check
-                                   else "same modeled center as the taught angle; placement-only compensation excluded."))
+        print(("Grasp test: close, lift, lower, release in the same cell. " if args.grasp_test else
+               "The gripper stays open. ")+"Turns finish at hover before descent. Stacking offsets are excluded.")
+        has_shoulder_trim=not args.taught_angle_only and any(
+            grasp_shoulder_adjustment(args.setup,plan['cell'],axis)
+            for plan in plans for axis in ('rows','columns'))
+        print("Rotated check: " + ("direct shoulder trim intentionally repositions the grasp." if has_shoulder_trim else
+                                  "estimated placement-center compensation enabled." if args.placement_center_check else
+                                  "orientation-specific grasp calibration applied; placement-only compensation excluded."))
         if args.execute:
             execute(plans, args, model, limits)
         else:

@@ -8,7 +8,7 @@ import sys
 import time
 
 import numpy as np
-from gripper_settings import cube_opening
+from gripper_settings import cube_opening, cube_grasp
 from cell_corrections import corrected_pose, load_corrections
 
 from trace_perimeter import (
@@ -175,6 +175,7 @@ def plan_pick(poses, model, limits):
     if problems:
         raise ValueError("Adjust the taught poses: " + " and ".join(problems) + ".")
     opened, closed = (float(poses[name][GRIPPER]) for name in ("hover", "grasp"))
+    closed = cube_grasp(closed)
     opened = cube_opening(opened, closed)
     if not 0 <= closed < opened <= 100:
         raise ValueError("Teach a wider gripper opening at hover than at grasp (range 0–100).")
@@ -191,7 +192,7 @@ def plan_pick_from_grasp(poses, model, limits):
     if np.any(grasp < lower) or np.any(grasp > upper):
         raise ValueError("The taught grasp is outside the URDF joint limits.")
     opened = float(poses["gripper_open"])
-    closed = float(poses["grasp"][GRIPPER])
+    closed = cube_grasp(poses["grasp"][GRIPPER])
     opened = cube_opening(opened, closed)
     if not 0 <= closed < opened <= 100:
         raise ValueError("Set --gripper-open above the taught grasp opening (range 0–100).")

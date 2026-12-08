@@ -1,0 +1,83 @@
+{
+  "initial": {
+    "blocks": [
+      {
+        "color": "blue",
+        "posX": 1,
+        "posY": 0,
+        "posZ": 0
+      },
+      {
+        "color": "green",
+        "posX": 1,
+        "posY": 0,
+        "posZ": 1
+      },
+      {
+        "color": "red",
+        "posX": 3,
+        "posY": 0,
+        "posZ": 2
+      }
+    ]
+  },
+  "target": {
+    "blocks": [
+      {
+        "color": "blue",
+        "posX": 1,
+        "posY": 0,
+        "posZ": 0
+      },
+      {
+        "color": "red",
+        "posX": 1,
+        "posY": 0,
+        "posZ": 2
+      },
+      {
+        "color": "green",
+        "posX": 1,
+        "posY": 1,
+        "posZ": 0
+      }
+    ]
+  },
+  "moves": [
+    {
+      "color": "red",
+      "from": {
+        "posX": 3,
+        "posY": 0,
+        "posZ": 2
+      },
+      "to": {
+        "posX": 1,
+        "posY": 0,
+        "posZ": 2
+      },
+      "placement": "final"
+    },
+    {
+      "color": "green",
+      "from": {
+        "posX": 1,
+        "posY": 0,
+        "posZ": 1
+      },
+      "to": {
+        "posX": 1,
+        "posY": 1,
+        "posZ": 0
+      },
+      "placement": "final"
+    }
+  ],
+  "plans": [
+    "grasp-0.json",
+    "grasp-1.json"
+  ],
+  "simulation": false,
+  "status": "parking",
+  "park_plan": "park.json"
+}

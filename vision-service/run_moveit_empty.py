@@ -10,7 +10,7 @@ import os
 import tempfile
 
 import numpy as np
-from gripper_settings import cube_opening
+from gripper_settings import cube_opening, cube_grasp
 from grasp_orientation import heading_error_degrees, MEASURED_HEADING_TOLERANCE_DEG
 
 from moveit_pick import URDF
@@ -21,14 +21,66 @@ SPEED = 5.0
 START_TOLERANCE = 3.0
 TRACK_TOLERANCE = 4.0
 ENDPOINT_TOLERANCE = 3.0
+LOADED_ENDPOINT_TOLERANCE = 4.0
+LOADED_RAISED_STAGES = ("Lift", "ClearancePlace", "OrientPlace", "Transfer")
 RELEASE_CLEARANCE_M = .030
 RELEASE_SPEED = 2.0
+RETREAT_XY_LIMIT_M = .010
+RETREAT_ADVANCE_XY_M = RETREAT_XY_LIMIT_M
+
+
+def endpoint_tolerance(label):
+    return LOADED_ENDPOINT_TOLERANCE if label in LOADED_RAISED_STAGES else ENDPOINT_TOLERANCE
 
 
 def retreat_can_advance(error, sideways, height_error):
-    # Height lag does not sweep the jaws sideways. Check the axes separately:
-    # a spherical 1.5 mm limit can deadlock on two individually acceptable errors.
-    return (np.max(abs(error)) <= .5 and sideways <= .0015 and abs(height_error) <= .003)
+    # Keep the progress gate consistent with the configured sideways stop limit.
+    return (np.max(abs(error)) <= .5 and sideways <= RETREAT_ADVANCE_XY_M and abs(height_error) <= .003)
+
+
+def align_before_descent(robot,route,model,opened,label):
+    """Finish horizontal alignment at hover, with a stationary half-second checkpoint."""
+    hover=model.forward_kinematics(route[0])
+    bottom=model.forward_kinematics(route[-1])[:3,3]
+    if np.linalg.norm(hover[:2,3]-bottom[:2])>.002 or hover[2,3]-bottom[2]<.005:
+        raise RuntimeError(f'{label}: planned hover is not vertically above the target; replan before descending.')
+    low,high=joint_limits(URDF)
+    bias=np.zeros(len(JOINTS))
+    command=joint_vector(robot.get_observation())
+    target=route[0]
+    deadline=time.monotonic()+6.
+    stable_since=None
+    previous=None
+    print(f'{label}: aligning ABOVE the cell before vertical descent (2 mm XY, 0.5 s stationary hold).',flush=True)
+    while True:
+        tick=time.monotonic()
+        measured=joint_vector(robot.get_observation())
+        actual=model.forward_kinematics(measured)
+        xy=float(np.linalg.norm(actual[:2,3]-bottom[:2]))
+        height_error=abs(float(actual[2,3]-hover[2,3]))
+        angle=float(np.rad2deg(np.arccos(np.clip((np.trace(hover[:3,:3].T@actual[:3,:3])-1)/2,-1,1))))
+        error=target-measured
+        settled=previous is not None and np.max(abs(measured-previous))<=.2
+        ready=(xy<=.002 and height_error<=.003 and np.max(abs(error))<=1. and angle<=3. and settled)
+        if ready:
+            stable_since=tick if stable_since is None else stable_since
+            if tick-stable_since>=.5:
+                print(f'{label}: hover confirmed, XY error {xy*1000:.1f} mm. Starting separate vertical descent.',flush=True)
+                return bias,command
+        else:
+            stable_since=None
+        if tick>=deadline:
+            raise RuntimeError(f'{label}: hover alignment not reached: XY {xy*1000:.1f} mm, '
+                               f'height error {height_error*1000:.1f} mm, orientation {angle:.1f} degrees. '
+                               'Descent was not started.')
+        bias=np.clip(bias+1.5*np.where(abs(error)>.12,error,0.)*PERIOD,-3.,3.)
+        wanted=np.clip(target+bias,low,high)
+        command+=np.clip(wanted-command,-5.*PERIOD,5.*PERIOD)
+        action={f'{n}.pos':float(q) for n,q in zip(JOINTS,command)}
+        if opened is not None: action['gripper.pos']=opened
+        robot.send_action(action)
+        previous=measured
+        time.sleep(max(0.,PERIOD-(time.monotonic()-tick)))
 
 
 def track_vertical_retreat(robot, times, route, model, opened):
@@ -53,8 +105,8 @@ def track_vertical_retreat(robot, times, route, model, opened):
         xyz = model.forward_kinematics(measured)[:3, 3]
         sideways = float(np.linalg.norm(xyz[:2]-origin[:2]))
         peak = max(peak, sideways)
-        if sideways > .003:
-            raise RuntimeError(f"Retreat drifted {sideways*1000:.1f} mm sideways (limit 3 mm); "
+        if sideways > RETREAT_XY_LIMIT_M:
+            raise RuntimeError(f"Retreat drifted {sideways*1000:.1f} mm sideways (limit {RETREAT_XY_LIMIT_M*1000:g} mm); "
                                "stopped instead of continuing past the placed cube.")
         target = np.array([np.interp(progress, times, joint) for joint in route.T])
         error = target-measured
@@ -81,7 +133,7 @@ def track_vertical_retreat(robot, times, route, model, opened):
         if stalled or tick-began > max(20.,times[-1]*4+10):
             reason = "no acceptable progress for 4 seconds" if stalled else "overall retreat time budget exceeded"
             raise RuntimeError(f"Retreat stopped: {reason}; sideways {sideways*1000:.1f} mm "
-                               f"(advance limit 1.5 mm), height error {height_error*1000:+.1f} mm "
+                               f"(advance limit {RETREAT_ADVANCE_XY_M*1000:g} mm), height error {height_error*1000:+.1f} mm "
                                f"(limit +/-3 mm), largest joint error {np.max(abs(error)):.2f} degrees "
                                f"(limit 0.5), largest servo trim {np.max(abs(bias)):.2f} degrees "
                                "(cap 3).")
@@ -203,7 +255,7 @@ def load_plan(data, speed=SPEED):
             raise ValueError(f"Discontinuous start of {stage['stage']}.")
         previous = angles[-1]
         peak = np.max(abs(np.diff(angles, axis=0)) / np.diff(times)[:, None])
-        cap = SPEED if stage["stage"] in ("Lift", "ClearancePlace", "OrientPlace", "Transfer", "Place", "Retreat") else speed
+        cap = SPEED if stage["stage"] in ("Transfer", "Retreat") else speed
         times *= max(SPEED / cap, peak / cap)
         yield stage["stage"], times, angles
 
@@ -224,9 +276,9 @@ def verify_heading(robot, model, direction, action, label):
         time.sleep(PERIOD)
 
 
-def execute(stages, port, robot_id, jaw=None, *, batch=False, alignment=None):
+def execute(stages, port, robot_id, jaw=None, *, batch=False, alignment=None, speed=SPEED):
     model = None
-    if alignment or any(stage[0] == "Retreat" for stage in stages):
+    if alignment or any(stage[0] in ("Retreat","Descent","Place") for stage in stages):
         from lerobot.model.kinematics import RobotKinematics
         model = RobotKinematics(str(URDF), target_frame_name="gripper_frame_link", joint_names=list(JOINTS))
     robot = follower(port, robot_id)
@@ -267,7 +319,7 @@ def execute(stages, port, robot_id, jaw=None, *, batch=False, alignment=None):
                     input("Confirm the cube is held and the lift is clear. Press Enter to lift: ")
             measured = joint_vector(robot.get_observation())
             errors = measured - angles[0]
-            tolerance = START_TOLERANCE if stage_index == 0 else ENDPOINT_TOLERANCE
+            tolerance = START_TOLERANCE if stage_index == 0 else endpoint_tolerance(stages[stage_index-1][0])
             if np.max(abs(errors)) > tolerance:
                 details = ", ".join(f"{name}: {error:+.1f}°" for name, error in zip(JOINTS, errors))
                 raise RuntimeError(f"{label} start differs from the plan by over {tolerance:g}°: {details}")
@@ -298,12 +350,21 @@ def execute(stages, port, robot_id, jaw=None, *, batch=False, alignment=None):
                 verify_heading(robot, model, alignment[label], held, f"Before {label}")
             if label == "Retreat":
                 moving = True
-                print("Retreat: measured-progress vertical tracking enabled; sideways stop limit 3 mm.",flush=True)
+                print(f"Retreat: measured-progress vertical tracking enabled; sideways stop limit {RETREAT_XY_LIMIT_M*1000:g} mm.",flush=True)
                 action = track_vertical_retreat(robot,times,angles,model,jaw_target)
                 if alignment and label in alignment:
                     verify_heading(robot,model,alignment[label],action,label)
                 print("Retreat complete.",flush=True)
                 continue
+            vertical_descent=label in ('Descent','Place')
+            if vertical_descent:
+                moving=True
+                descent_bias,descent_command=align_before_descent(robot,angles,model,jaw_target,label)
+                low,high=joint_limits(URDF)
+                descent_xy=model.forward_kinematics(angles[-1])[:2,3]
+                # Match vertical replay and command slew to the requested speed.
+                peak=np.max(abs(np.diff(angles,axis=0))/np.diff(times)[:,None])
+                times=times*max(1.,peak/speed)
             count = int(np.ceil(times[-1] / PERIOD))
             for index in range(count + 1):
                 tick = time.monotonic()
@@ -315,21 +376,33 @@ def execute(stages, port, robot_id, jaw=None, *, batch=False, alignment=None):
                 if abs(error[worst]) > TRACK_TOLERANCE:
                     raise RuntimeError(f"{label} step {index}: {JOINTS[worst]} error {error[worst]:+.2f}°.")
                 moving = True
-                action = {f"{name}.pos": float(value) for name, value in zip(JOINTS, target)}
+                commanded=target
+                if vertical_descent:
+                    xy_error=float(np.linalg.norm(model.forward_kinematics(measured)[:2,3]-descent_xy))
+                    if xy_error>.010:
+                        raise RuntimeError(f'{label}: measured sideways deviation {xy_error*1000:.1f} mm '
+                                           'exceeds 10 mm; stopped the vertical descent.')
+                    descent_bias=np.clip(descent_bias+1.5*np.where(abs(error)>.12,error,0.)*PERIOD,-3.,3.)
+                    wanted=np.clip(target+descent_bias,low,high)
+                    descent_command+=np.clip(wanted-descent_command,-speed*PERIOD,speed*PERIOD)
+                    commanded=descent_command
+                action = {f"{name}.pos": float(value) for name, value in zip(JOINTS, commanded)}
                 if jaw_target is not None:
                     action["gripper.pos"] = jaw_target
                 robot.send_action(action)
                 time.sleep(max(0.0, PERIOD - (time.monotonic() - tick)))
-            deadline = time.monotonic() + 2.0
+            settle_tolerance = endpoint_tolerance(label)
+            settle_seconds = 3.0 if label in LOADED_RAISED_STAGES else 2.0
+            deadline = time.monotonic() + settle_seconds
             while True:
                 errors = joint_vector(robot.get_observation()) - angles[-1]
-                if np.max(abs(errors)) <= ENDPOINT_TOLERANCE:
+                if np.max(abs(errors)) <= settle_tolerance:
                     break
                 if time.monotonic() >= deadline:
                     details = ", ".join(f"{name}: {error:+.2f}°"
                                         for name, error in zip(JOINTS, errors))
-                    raise RuntimeError(f"{label} did not settle within {ENDPOINT_TOLERANCE:g}° "
-                                       f"after 2 seconds. Joint errors: {details}")
+                    raise RuntimeError(f"{label} did not settle within {settle_tolerance:g}° "
+                                       f"after {settle_seconds:g} seconds. Joint errors: {details}")
                 robot.send_action(action)
                 time.sleep(PERIOD)
             print(f"{label} complete. Largest endpoint error {np.max(abs(errors)):.2f}°.", flush=True)
@@ -379,7 +452,7 @@ def main():
     parser.add_argument("--execute", action="store_true")
     parser.add_argument("--grasp", action="store_true", help="use taught jaw commands from a grasp export")
     parser.add_argument("--speed", type=float, default=SPEED,
-                        help="Standoff and Descent joint speed cap in degrees/sec (up to 30)")
+                        help="Twist, approach, descent and lift joint speed cap in degrees/sec (up to 30)")
     parser.add_argument("--batch", action="store_true", help="execute stages continuously and retain torque on success")
     args = parser.parse_args()
     try:
@@ -402,6 +475,7 @@ def main():
         jaw = None
         if args.grasp:
             jaw = {key: float(data["gripper"][key]) for key in ("open", "close")}
+            jaw["close"] = cube_grasp(jaw["close"])
             jaw["open"] = cube_opening(jaw["open"], jaw["close"])
             if not 0 <= jaw["close"] < jaw["open"] <= 100:
                 raise ValueError("Invalid gripper openings in the plan.")
@@ -414,12 +488,12 @@ def main():
                   "Gripper stays closed through Lift, Transfer, and Place.")
         stages = list(load_plan(data, args.speed))
         for label, times, angles in stages:
-            cap = SPEED if label in ("Lift", "ClearancePlace", "OrientPlace", "Transfer", "Place", "Retreat") else args.speed
+            cap = SPEED if label in ("Transfer", "Retreat") else args.speed
             print(f"{label}: {len(times)} waypoints, {times[-1]:.1f}s at up to {cap:g}°/s.")
         print("Required start (degrees): " +
               ", ".join(f"{name}={value:.2f}" for name, value in zip(JOINTS, stages[0][2][0])))
         if args.execute:
-            execute(stages, args.port, args.robot_id, jaw, batch=args.batch, alignment=alignment)
+            execute(stages, args.port, args.robot_id, jaw, batch=args.batch, alignment=alignment, speed=args.speed)
         else:
             print("Dry run passed. No hardware commands sent.")
     except (ImportError, OSError, KeyError, TypeError, ValueError, RuntimeError) as error:

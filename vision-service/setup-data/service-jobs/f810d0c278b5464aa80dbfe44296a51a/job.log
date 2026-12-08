@@ -1,0 +1,2 @@
+2026-12-07 16:32:45.372 python[78243:2146349] WARNING: AVCaptureDeviceTypeExternal is deprecated for Continuity Cameras. Please use AVCaptureDeviceTypeContinuityCamera and add NSCameraUseContinuityCameraDeviceType to your Info.plist.
+Assembly plan stopped: Visible board no longer matches the known stacks. Unstack cubes on the board and reset the board state before resubmitting.

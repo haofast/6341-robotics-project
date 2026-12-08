@@ -10,7 +10,9 @@ import xml.etree.ElementTree as ET
 from gripper_settings import cube_opening, cube_grasp
 from grasp_orientation import (orient_grasp, heading_error_degrees,
                                PLANNED_HEADING_TOLERANCE_DEG, PLANNED_PATH_HEADING_TOLERANCE_DEG,
-                               calibrated_board, jaw_directions, compensated_roll, placement_center_offset)
+                               calibrated_board, jaw_directions, compensated_roll, placement_center_offset,
+                               grasp_flex_adjustment, grasp_shoulder_adjustment, grasp_downward_required,
+                               grasp_position_adjustment, select_axis_grasp)
 from cell_corrections import corrected_pose, load_corrections
 
 
@@ -80,7 +82,7 @@ def adjusted_placement_pose(args, poses, model, limits):
 
     destination = f"{args.drop[0]},{args.drop[1]}"
     board = json.loads(args.workspace.read_text())["board"]
-    placed = corrected_pose(tuple(args.drop), poses[destination], poses, board, model, limits,
+    placed = corrected_pose(tuple(args.drop), select_axis_grasp(poses[destination], args.drop_opening_axis or "columns"), poses, board, model, limits,
                             load_corrections(args.workspace.parent))
     if args.lift_mm is not None:
         placed["lift_mm"] = args.lift_mm
@@ -137,7 +139,15 @@ def adjusted_placement_pose(args, poses, model, limits):
     # the board. Solve destination heading in the base frame even in that case.
     placed = orient_grasp(placed, tuple(args.drop), args.drop_opening_axis or "columns", poses,
                           calibrated_board(board, args.workspace.parent), model, limits,
-                          center_offset_m=placement_center_offset(args.workspace.parent, tuple(args.drop)))
+                          center_offset_m=placement_center_offset(args.workspace.parent, tuple(args.drop)),
+                          wrist_flex_offset_deg=grasp_flex_adjustment(args.workspace.parent,tuple(args.drop),
+                                                                     args.drop_opening_axis or 'columns'),
+                          shoulder_lift_offset_deg=grasp_shoulder_adjustment(args.workspace.parent,tuple(args.drop),
+                                                                           args.drop_opening_axis or 'columns'),
+                          point_down=grasp_downward_required(args.workspace.parent,tuple(args.drop),
+                                                            args.drop_opening_axis or 'columns'),
+                          position_offset_m=grasp_position_adjustment(args.workspace.parent,tuple(args.drop),
+                              args.drop_opening_axis or 'columns',poses,board,model))
     above, _, _, down, _ = plan_pick(placed, model, limits)
     return placed, above
 
@@ -146,7 +156,7 @@ def prepare(args, key, output):
     from lerobot.model.kinematics import RobotKinematics
     from pick_block import plan_free_wrist_lift, plan_pick
     from trace_perimeter import JOINTS, joint_limits, joint_vector, plan_line, read_pose
-    from cartesian_approach import level_route
+    from cartesian_approach import level_route, turn_route
 
     poses = json.loads(args.pickup_poses.read_text())
     if key not in poses:
@@ -165,6 +175,8 @@ def prepare(args, key, output):
     pickup_axis = args.pick_opening_axis or min(
         directions, key=lambda axis: heading_error_degrees(
             model.forward_kinematics(joint_vector(selected["grasp"]))[:2, 0], directions[axis]))
+    if not (args.pick_layer or args.pick_from_placement):
+        selected = select_axis_grasp(selected, pickup_axis)
     if args.pick_layer or args.pick_from_placement:
         import copy
         pickup_args = copy.copy(args)
@@ -176,7 +188,15 @@ def prepare(args, key, output):
         selected["lift_mm"] = args.lift_mm
     if not (args.pick_layer or args.pick_from_placement):
         selected = orient_grasp(selected, (args.row, args.column), pickup_axis,
-                                poses, board, model, limits)
+                                poses, board, model, limits,
+                                wrist_flex_offset_deg=grasp_flex_adjustment(args.workspace.parent,
+                                                                          (args.row,args.column),pickup_axis),
+                                shoulder_lift_offset_deg=grasp_shoulder_adjustment(args.workspace.parent,
+                                                                                 (args.row,args.column),pickup_axis),
+                                point_down=grasp_downward_required(args.workspace.parent,
+                                                                  (args.row,args.column),pickup_axis),
+                                position_offset_m=grasp_position_adjustment(args.workspace.parent,
+                                    (args.row,args.column),pickup_axis,poses,board,model))
     standoff, _, _, descent, lift = plan_pick(selected, model, limits)
     _, grasp_point, grasp = descent[-1]
     oriented = True
@@ -206,12 +226,13 @@ def prepare(args, key, output):
             cleared = plan_line(0, "pre-turn clearance", current_pose[:3, 3], clearance_point,
                                 anchor, model, limits, fixed_rotation=current_pose[:3, :3])[-1][2]
         turned = before_translation(cleared, (args.row, args.column), pickup_axis, standoff)
+        turn = turn_route(cleared, turned, model, limits)
         route = level_route(turned, standoff, directions[pickup_axis], model, limits)
-        return cleared, turned, route
+        return cleared, turned, route, turn
 
     automatic_start = False
     try:
-        cleared, turned, route = pickup_path(start)
+        cleared, turned, route, turn = pickup_path(start)
     except ValueError as direct_error:
         print(f"Direct level approach unavailable: {direct_error}", flush=True)
         print("Finding an automatic raised staging pose; no manual positioning needed.", flush=True)
@@ -225,7 +246,7 @@ def prepare(args, key, output):
                     np.linalg.norm(model.forward_kinematics(anchor)[:2, 3]-grasp_point[:2]) < .02):
                 continue
             try:
-                cleared, turned, route = pickup_path(anchor)
+                cleared, turned, route, turn = pickup_path(anchor)
             except ValueError:
                 continue
             joint_targets["auto_start"] = cleared
@@ -237,7 +258,7 @@ def prepare(args, key, output):
                              "No hardware movement was sent; check the taught workspace and clearance.") from direct_error
     joint_targets["clearance"] = cleared
     joint_targets["orient_pickup"] = turned
-    transits = {"Standoff": route}
+    transits = {"Standoff": route, "OrientPickup": turn}
     alignment = {label: directions[pickup_axis].tolist()
                  for label in ("OrientPickup", "Standoff", "Descent", "Lift")}
     destination = None
@@ -267,6 +288,7 @@ def prepare(args, key, output):
         joint_targets["place_clearance"] = lifted
         alignment["ClearancePlace"] = directions[pickup_axis].tolist()
         joint_targets["orient_place"] = before_translation(lifted, tuple(args.drop), drop_axis, above)
+        transits["OrientPlace"] = turn_route(lifted, joint_targets["orient_place"], model, limits)
         transits["Transfer"] = level_route(joint_targets["orient_place"], above,
                                           directions[drop_axis], model, limits)
         alignment.update({label: directions[drop_axis].tolist()
@@ -276,6 +298,8 @@ def prepare(args, key, output):
             raise ValueError(f"{name} target is outside the URDF joint limits.")
     output.write_text(json.dumps({
         "cell": key,
+        "taught_gripper": {"open": float(selected["gripper_open"]),
+                          "grasp": float(selected["grasp"]["gripper.pos"])},
         "destination": destination,
         "drop_layer": args.drop_layer,
         "neighbor_aware": oriented,
@@ -305,8 +329,10 @@ def plan(args, key, source):
     jaw = None
     if args.export_grasp:
         pose = json.loads(args.pickup_poses.read_text())[key]
-        opened = float(pose["gripper_open"] if "gripper_open" in pose else pose["hover"]["gripper.pos"])
-        closed = float(pose["grasp"]["gripper.pos"])
+        taught_jaw = targets.get("taught_gripper")
+        opened = float(taught_jaw["open"] if taught_jaw else
+                       (pose["gripper_open"] if "gripper_open" in pose else pose["hover"]["gripper.pos"]))
+        closed = cube_grasp(taught_jaw["grasp"] if taught_jaw else pose["grasp"]["gripper.pos"])
         opened = cube_opening(opened, closed)
         if not 0 <= closed < opened <= 100:
             raise ValueError("Invalid taught gripper openings. Expected 0 <= grasp < open <= 100.")
@@ -523,6 +549,33 @@ def plan(args, key, source):
         def move_to_joints(label, start, target, jaw_deg):
             if label in ("Standoff", "Transfer") and label in alignment:
                 return aligned_transit(label, start, target, jaw_deg)
+            stored = targets.get("transit_waypoints_rad", {}).get(label)
+            if label in ("OrientPickup", "OrientPlace") and stored is not None:
+                if (len(stored)<2 or any(len(point)!=len(names) or any(
+                        not math.isfinite(v) or not float(bounds[n]["lower"])<=v<=float(bounds[n]["upper"])
+                        for n,v in zip(names,point)) for point in stored) or
+                        max(abs(a-b) for a,b in zip(stored[0],start))>math.radians(.2) or
+                        max(abs(a-b) for a,b in zip(stored[-1],target))>math.radians(.2)):
+                    raise ValueError(f"Invalid raised turn waypoints for {label}.")
+                turn_request = GetCartesianPath.Request()
+                turn_request.header.frame_id = "base_link"
+                turn_request.group_name = args.group
+                turn_request.link_name = "gripper_frame_link"
+                turn_request.start_state = state(start,jaw_deg)
+                turn_request.waypoints = [tool_pose(point,jaw_deg) for point in refine_transit_knots(stored)[1:]]
+                turn_request.max_step = .002
+                turn_request.avoid_collisions = True
+                if hasattr(turn_request,"revolute_jump_threshold"):
+                    turn_request.revolute_jump_threshold = math.radians(5)
+                else:
+                    turn_request.jump_threshold = 5.
+                reply = call(cartesian,turn_request)
+                check(reply.error_code,label)
+                if not .999<=reply.fraction<=1:
+                    raise RuntimeError(f"MoveIt completed {reply.fraction:.1%} of the raised {label}; no partial turn exported.")
+                check_turn(reply.solution,start,jaw_deg)
+                trajectories.append(reply.solution)
+                return endpoint(reply.solution,label)
             request = GetMotionPlan.Request()
             spec = request.motion_plan_request
             spec.group_name = args.group
@@ -709,7 +762,8 @@ def plan(args, key, source):
             print(f"Placement lowers {lower_mm:.1f} mm to the taught board-level pose "
                   f"at ({targets['destination']}), layer {targets.get('drop_layer', 0)}.", flush=True)
             retreat_pose = tool_pose(placed, args.mock_open_deg)
-            retreat_pose.position.z += lower_mm / 1000
+            retreat_mm = lower_mm + (10.0 if targets.get("drop_layer", 0) > 0 else 0.0)
+            retreat_pose.position.z += retreat_mm / 1000
             request.start_state = state(placed, args.mock_open_deg)
             request.waypoints = [retreat_pose]
             reply = call(cartesian, request)
@@ -728,7 +782,7 @@ def plan(args, key, source):
                 if sideways > 0.004:
                     raise RuntimeError("Vertical retreat deviates more than 4 mm horizontally.")
             trajectories.append(reply.solution)
-            print(f"After release, retreat straight up {lower_mm:.1f} mm for the camera.", flush=True)
+            print(f"After release, retreat straight up {retreat_mm:.1f} mm for the camera.", flush=True)
             labels.extend(["Transfer", "Place", "Retreat"])
         print(f"Planned tool rise: {rise * 1000:.1f} mm.")
         print(f"MoveIt planning preview passed for ({key}). No hardware commands sent.")

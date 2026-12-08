@@ -11,6 +11,7 @@ import time
 
 import cv2
 import numpy as np
+from cube_colors import load_color_profiles, save_color_profiles, sample_color, hue_distance
 
 ROOT = Path(__file__).resolve().parent
 COLORS = {"red": (40, 40, 255), "green": (40, 220, 40), "blue": (255, 130, 40)}
@@ -33,7 +34,8 @@ def board_view(frame, config):
     return cv2.warpPerspective(frame, transform, (w, h))
 
 
-def detect_cubes(view, config, min_saturation=80, min_value=50, blue_min_value=25, blue_profile=None):
+def detect_cubes(view, config, min_saturation=80, min_value=50, blue_min_value=25, blue_profile=None,
+                 color_profiles=None):
     hsv = cv2.cvtColor(view, cv2.COLOR_BGR2HSV)
     hue, saturation, value = cv2.split(hsv)
     # Enhance brightness locally without changing hue or saturation.
@@ -42,12 +44,36 @@ def detect_cubes(view, config, min_saturation=80, min_value=50, blue_min_value=2
     chroma = channels.max(axis=2) - channels.min(axis=2)
     bands = {
         "red": (hue <= 10) | (hue >= 170),
-        "green": (hue >= 35) & (hue <= 85),
+        # The green cube can appear teal under the overhead camera (H=88–89).
+        # Include that range while keeping blue's existing H>=90 boundary.
+        "green": (hue >= 35) & (hue <= 89),
         "blue": (hue >= 90) & (hue <= 135),
     }
     if blue_profile is not None:
         distance = np.abs(hue.astype(float) - blue_profile["hue"])
         bands["blue"] = np.minimum(distance, 180 - distance) <= blue_profile["hue_tolerance"]
+    profiles = color_profiles or {}
+    scores = []
+    for color, centers in (("red", [0]), ("green", [62]), ("blue", [112])):
+        tolerance = 28. if color == "green" else 23. if color == "blue" else 10.
+        if color == "blue" and blue_profile is not None:
+            centers, tolerance = [blue_profile["hue"]], blue_profile["hue_tolerance"]
+        if color in profiles:
+            centers = [s["hue"] for s in profiles[color]]
+            # Keep red narrow enough to exclude the brown chessboard; multiple
+            # lighting samples expand coverage without swallowing orange wood.
+            tolerance = {"red": 8., "green": 10., "blue": 12.}[color]
+            bands[color] = hue_distance(hue, centers) <= tolerance
+        scores.append(np.where(bands[color], hue_distance(hue, centers)/tolerance, np.inf))
+    scores = np.stack(scores)
+    winner = np.argmin(scores, axis=0)
+    # A learned teal/blue range can overlap. Assign reliable pixels once only;
+    # leave very similar competing scores unknown instead of inventing a color.
+    ordered = np.sort(scores, axis=0)
+    margin = np.zeros_like(ordered[0])
+    np.subtract(ordered[1], ordered[0], out=margin, where=np.isfinite(ordered[0]))
+    for index, color in enumerate(bands):
+        bands[color] &= (winner == index) & (margin >= .12)
     square = float(config["board"]["square_size_mm"])
     cube = float(config["cube_size_mm"])
     expected_area = (PIXELS_PER_CELL * cube / square) ** 2
@@ -59,11 +85,15 @@ def detect_cubes(view, config, min_saturation=80, min_value=50, blue_min_value=2
         if color == "blue" and blue_profile is not None:
             brightness = blue_profile["min_value"]
             saturation_floor = blue_profile["min_saturation"]
+        if color in profiles:
+            saturation_floor = max(35, int(min(s["saturation"] for s in profiles[color])*.5))
+            brightness = max(15, int(min(s["value"] for s in profiles[color])*.2))
         chroma_floor = 6 if color == "blue" and blue_profile is not None else 12
         strong = (band & (saturation >= saturation_floor) & (chroma >= chroma_floor)
                   & (value >= 15) & (enhanced_value >= brightness))
         # Grow only matching-color regions that contain reliable color evidence.
-        weak = (band & (saturation >= saturation_floor) & (chroma >= 8)
+        weak_saturation = max(35, saturation_floor*.8) if color in profiles else saturation_floor
+        weak = (band & (saturation >= weak_saturation) & (chroma >= 8)
                 & (value >= max(12, brightness * 0.35)))
         mask = np.uint8(weak) * 255
         mask = cv2.morphologyEx(mask, cv2.MORPH_CLOSE, np.ones((5, 5), np.uint8))
@@ -153,8 +183,11 @@ def main():
         config = json.loads(args.workspace.read_text())
         profile_path = args.workspace.parent / "blue_calibration.json"
         blue_profile = json.loads(profile_path.read_text()) if profile_path.exists() else None
+        color_profiles = load_color_profiles(args.workspace.parent)
+        if color_profiles:
+            print("Using multi-lighting calibration for: " + ", ".join(color_profiles))
         if blue_profile is not None:
-            print(f"Using blue calibration from {profile_path}.")
+            print(f"Using legacy blue calibration from {profile_path} unless blue has new samples.")
         if args.image:
             frame = cv2.imread(str(args.image))
             if frame is None:
@@ -170,33 +203,28 @@ def main():
         print("Check grid alignment. Move the arm out of view. P prints, S saves JSON, Q quits.")
         window = "Cube positions — rectified overhead board"
         cv2.namedWindow(window, cv2.WINDOW_AUTOSIZE)
-        calibration = {"armed": False, "view": None}
+        calibration = {"color": None, "view": None}
 
-        def sample_blue(event, x, y, flags, parameter):
-            nonlocal blue_profile
-            if event != cv2.EVENT_LBUTTONDOWN or not calibration["armed"] or calibration["view"] is None:
+        def sample_selected(event, x, y, flags, parameter):
+            if event != cv2.EVENT_LBUTTONDOWN or calibration["color"] is None or calibration["view"] is None:
                 return
-            patch = calibration["view"][max(0, y-5):y+6, max(0, x-5):x+6]
-            if not patch.size:
-                return
-            pixels = cv2.cvtColor(patch, cv2.COLOR_BGR2HSV).reshape(-1, 3)
-            pixels = pixels[(pixels[:, 1] >= 40) & (pixels[:, 2] >= 15)]
-            if len(pixels) < 15:
-                print("Too little color in that patch. Click a colored part of the blue cube.", flush=True)
-                return
-            h, s, v = np.median(pixels, axis=0)
-            if not 80 <= h <= 150:
-                print("That sample is outside the blue/cyan/purple range. Click the blue cube again.", flush=True)
-                return
-            blue_profile = {"hue": float(h), "hue_tolerance": 14,
-                            "min_saturation": max(40, int(s * 0.55)),
-                            "min_value": max(15, int(v * 0.5))}
-            profile_path.write_text(json.dumps(blue_profile, indent=2) + "\n")
-            calibration["armed"] = False
-            print(f"Saved blue calibration. Hue {h:.0f}, saturation {s:.0f}, brightness {v:.0f}.", flush=True)
+            color = calibration["color"]
+            try:
+                sample = sample_color(calibration["view"], x, y)
+                samples = color_profiles.setdefault(color, [])
+                samples.append(sample)
+                del samples[:-24]
+                save_color_profiles(args.workspace.parent, color_profiles)
+                calibration["color"] = None
+                print(f"Saved {color} sample #{len(samples)}: hue {sample['hue']:.1f}, "
+                      f"saturation {sample['saturation']:.0f}, brightness {sample['value']:.0f}. "
+                      "Sample this cube again in a differently lit cell.", flush=True)
+            except (OSError, ValueError) as error:
+                print(f"Color sample rejected: {error}", flush=True)
 
-        cv2.setMouseCallback(window, sample_blue)
-        print("Press B, then click the center of the blue cube to calibrate its color. C resets blue calibration.")
+        cv2.setMouseCallback(window, sample_selected)
+        print("R/G/B then click the matching cube to add a sample. Repeat in bright/shaded cells. "
+              "C resets all color calibration. No robot movement is commanded.")
         last_report = None
         pending = None
         since = time.monotonic()
@@ -208,7 +236,7 @@ def main():
             view = board_view(frame, config)
             calibration["view"] = view
             detections = detect_cubes(view, config, args.min_saturation, args.min_value,
-                                      args.blue_min_value, blue_profile)
+                                      args.blue_min_value, blue_profile, color_profiles)
             received = True
             signature = tuple((d["color"], d["row"], d["column"], d["near_cell_boundary"], d["large_region"])
                               for d in detections)
@@ -219,14 +247,16 @@ def main():
                 last_report = signature
             cv2.imshow(window, annotate(view, detections, config))
             key = cv2.waitKey(20) & 0xFF
-            if key == ord("b"):
-                calibration["armed"] = True
-                print("Click a colored area near the center of the blue cube.", flush=True)
+            if key in (ord("r"), ord("g"), ord("b")):
+                calibration["color"] = {ord("r"): "red", ord("g"): "green", ord("b"): "blue"}[key]
+                print(f"Click the colored top face of the {calibration['color']} cube, avoiding glare/edges.", flush=True)
             if key == ord("c"):
                 blue_profile = None
-                calibration["armed"] = False
+                color_profiles.clear()
+                calibration["color"] = None
                 profile_path.unlink(missing_ok=True)
-                print("Blue calibration reset.", flush=True)
+                (args.workspace.parent / "color_calibration.json").unlink(missing_ok=True)
+                print("All color calibration reset.", flush=True)
             if key == ord("p"):
                 report(detections)
             if key == ord("s") and args.json:

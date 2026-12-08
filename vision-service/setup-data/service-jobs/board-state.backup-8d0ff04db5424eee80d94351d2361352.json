@@ -1,0 +1,26 @@
+{
+  "status": "uncertain",
+  "blocks": {
+    "blocks": [
+      {
+        "color": "red",
+        "posX": 0,
+        "posY": 0,
+        "posZ": 1
+      },
+      {
+        "color": "blue",
+        "posX": 0,
+        "posY": 0,
+        "posZ": 2
+      },
+      {
+        "color": "green",
+        "posX": 1,
+        "posY": 0,
+        "posZ": 2
+      }
+    ]
+  },
+  "job": "/Users/lakki/Desktop/robotics-proj/6341-robotics-project/vision-service/setup-data/service-jobs/a59905662eb04b49a3a36a73bc38b701"
+}

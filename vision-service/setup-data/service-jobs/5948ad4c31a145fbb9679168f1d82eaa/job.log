@@ -1,0 +1,2 @@
+2026-12-07 18:07:07.056 python[98540:2353367] WARNING: AVCaptureDeviceTypeExternal is deprecated for Continuity Cameras. Please use AVCaptureDeviceTypeContinuityCamera and add NSCameraUseContinuityCameraDeviceType to your Info.plist.
+Assembly plan stopped: Initial and target color counts must match.

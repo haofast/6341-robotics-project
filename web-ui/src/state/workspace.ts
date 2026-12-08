@@ -11,8 +11,8 @@ export const MAX_BLOCKS_PER_COLOR = {
 
 const DEFAULT_WORKSPACE_DIMENSIONS: Dimensions = {
   width: 6,
-  height: 5,
-  depth: 6,
+  height: 2,
+  depth: 3,
 };
 
 const INITIAL_PLACED_BLOCKS = [
@@ -22,12 +22,14 @@ const INITIAL_PLACED_BLOCKS = [
 ];
 
 export interface WorkspaceState {
+  locked: boolean
   dimensions: Dimensions
   placedBlocks: Block[]
   selectedBlock: Block | null
 }
 
 export const workspaceState = proxy<WorkspaceState>({
+  locked: false,
   dimensions: DEFAULT_WORKSPACE_DIMENSIONS,
   placedBlocks: INITIAL_PLACED_BLOCKS,
   selectedBlock: null,

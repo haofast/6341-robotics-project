@@ -1,0 +1,197 @@
+2026-12-06 15:20:42.294 python[30502:1476937] WARNING: AVCaptureDeviceTypeExternal is deprecated for Continuity Cameras. Please use AVCaptureDeviceTypeContinuityCamera and add NSCameraUseContinuityCameraDeviceType to your Info.plist.
+WARNING: Robot has the following self collisions in neutral position:
+  -base_link_2 collides with shoulder_link_2
+  -shoulder_link_0 collides with upper_arm_link_1
+  -upper_arm_link_0 collides with lower_arm_link_0
+  -lower_arm_link_2 collides with wrist_link_1
+  -wrist_link_0 collides with gripper_link_1
+  -gripper_link_0 collides with moving_jaw_so101_v1_link_0
+Jaw alignment reference: physically taught board orientation
+Cell (2, 0): jaws align with board rows (base-frame heading +26.8°); wrist change +85.1°.
+Planned 45.0 mm descent and lift with 242 commands.
+Joint speed caps: 10°/s descent, 5°/s lift.
+Start at hover joints (degrees): shoulder_pan=13.42, shoulder_lift=16.48, elbow_flex=-9.84, wrist_flex=90.81, wrist_roll=42.76
+Cell (2, 0): jaws align with board rows (base-frame heading +26.8°); wrist change +83.4°.
+Direct level approach unavailable: Cannot plan a smooth level approach within the arm's limits. Try a different starting pose or travel clearance.
+Finding an automatic raised staging pose; no manual positioning needed.
+Cell (2, 0): jaws align with board rows (base-frame heading +26.8°); wrist change +83.4°.
+Cell (2, 0): jaws align with board rows (base-frame heading +26.8°); wrist change +83.8°.
+Automatic start: move to raised staging near taught cell 0,0, then turn and approach.
+Cell (0, 0) correction: forward +5 mm, right +12.7 mm.
+Cell (0, 0): jaws align with board columns (base-frame heading +116.8°); wrist change -0.5°.
+Planned 45.0 mm descent and lift with 282 commands.
+Joint speed caps: 10°/s descent, 5°/s lift.
+Start at hover joints (degrees): shoulder_pan=29.51, shoulder_lift=-14.62, elbow_flex=27.15, wrist_flex=85.87, wrist_roll=-30.63
+Cell (0, 0): jaws align with board columns (base-frame heading +116.8°); wrist change -86.4°.
+Prepared (2,0) targets for MoveIt at /Users/lakki/Desktop/robotics-proj/6341-robotics-project/vision-service/setup-data/service-jobs/59bfc3aaf3f848339b6fcdb3ea3db5f5/targets-0.json.
+Running: /bin/zsh -c source /opt/homebrew/opt/ros2-jazzy/setup.zsh && exec /Library/Frameworks/Python.framework/Versions/3.11/bin/python3 -B "$@" so101-plan /Users/lakki/Desktop/robotics-proj/6341-robotics-project/vision-service/moveit_pick.py 2 0 --plan --workspace /Users/lakki/Desktop/robotics-proj/6341-robotics-project/vision-service/setup-data/3x6-full/workspace.json --pickup-poses /Users/lakki/Desktop/robotics-proj/6341-robotics-project/vision-service/setup-data/3x6-full/pickup_poses.json --targets /Users/lakki/Desktop/robotics-proj/6341-robotics-project/vision-service/setup-data/service-jobs/59bfc3aaf3f848339b6fcdb3ea3db5f5/targets-0.json --export-grasp /Users/lakki/Desktop/robotics-proj/6341-robotics-project/vision-service/setup-data/service-jobs/59bfc3aaf3f848339b6fcdb3ea3db5f5/grasp-0.json
+AutoStart: 260 planned points.
+Arm will move automatically from its measured pose to raised staging.
+OrientPickup: 299 planned points.
+Pickup turn finishes before translation to the block.
+Standoff: level travel above the grid with wrist compensation.
+Standoff: 162 planned points.
+Descent: 66 planned points.
+Lift: 66 planned points.
+ClearancePlace: 10 planned points.
+OrientPlace: 308 planned points.
+Placement turn finishes before translation to the destination.
+Transfer: level travel above the grid with wrist compensation.
+Transfer: 138 planned points.
+Place: 76 planned points.
+Placement lowers 45.0 mm to the taught board-level pose at (0,0), layer 0.
+Retreat: 76 planned points.
+After release, retreat straight up 45.0 mm for the camera.
+Planned tool rise: 45.0 mm.
+MoveIt planning preview passed for (2,0). No hardware commands sent.
+Saved grasp trajectory to /Users/lakki/Desktop/robotics-proj/6341-robotics-project/vision-service/setup-data/service-jobs/59bfc3aaf3f848339b6fcdb3ea3db5f5/grasp-0.json.
+WARNING: Robot has the following self collisions in neutral position:
+  -base_link_2 collides with shoulder_link_2
+  -shoulder_link_0 collides with upper_arm_link_1
+  -upper_arm_link_0 collides with lower_arm_link_0
+  -lower_arm_link_2 collides with wrist_link_1
+  -wrist_link_0 collides with gripper_link_1
+  -gripper_link_0 collides with moving_jaw_so101_v1_link_0
+Jaw alignment reference: physically taught board orientation
+Cell (2, 2): jaws align with board rows (base-frame heading +26.8°); wrist change +86.2°.
+Planned 45.0 mm descent and lift with 248 commands.
+Joint speed caps: 10°/s descent, 5°/s lift.
+Start at hover joints (degrees): shoulder_pan=-4.76, shoulder_lift=6.33, elbow_flex=7.19, wrist_flex=87.70, wrist_roll=24.43
+Cell (2, 2): jaws align with board rows (base-frame heading +26.8°); wrist change +84.9°.
+Cell (0, 1): jaws align with board rows (base-frame heading +26.8°); wrist change +83.3°.
+Planned 45.0 mm descent and lift with 300 commands.
+Joint speed caps: 10°/s descent, 5°/s lift.
+Start at hover joints (degrees): shoulder_pan=10.09, shoulder_lift=-23.29, elbow_flex=35.72, wrist_flex=87.30, wrist_roll=39.27
+Cell (0, 1): jaws align with board rows (base-frame heading +26.8°); wrist change -0.0°.
+Prepared (2,2) targets for MoveIt at /Users/lakki/Desktop/robotics-proj/6341-robotics-project/vision-service/setup-data/service-jobs/59bfc3aaf3f848339b6fcdb3ea3db5f5/targets-1.json.
+Running: /bin/zsh -c source /opt/homebrew/opt/ros2-jazzy/setup.zsh && exec /Library/Frameworks/Python.framework/Versions/3.11/bin/python3 -B "$@" so101-plan /Users/lakki/Desktop/robotics-proj/6341-robotics-project/vision-service/moveit_pick.py 2 2 --plan --workspace /Users/lakki/Desktop/robotics-proj/6341-robotics-project/vision-service/setup-data/3x6-full/workspace.json --pickup-poses /Users/lakki/Desktop/robotics-proj/6341-robotics-project/vision-service/setup-data/3x6-full/pickup_poses.json --targets /Users/lakki/Desktop/robotics-proj/6341-robotics-project/vision-service/setup-data/service-jobs/59bfc3aaf3f848339b6fcdb3ea3db5f5/targets-1.json --export-grasp /Users/lakki/Desktop/robotics-proj/6341-robotics-project/vision-service/setup-data/service-jobs/59bfc3aaf3f848339b6fcdb3ea3db5f5/grasp-1.json
+Clearance: 18 planned points.
+Plan sets the travel height vertically before approaching the grid.
+OrientPickup: 303 planned points.
+Pickup turn finishes before translation to the block.
+Standoff: level travel above the grid with wrist compensation.
+Standoff: 120 planned points.
+Descent: 68 planned points.
+Lift: 68 planned points.
+ClearancePlace: 17 planned points.
+OrientPlace: 1 planned points.
+Placement turn finishes before translation to the destination.
+Transfer: level travel above the grid with wrist compensation.
+Transfer: 117 planned points.
+Place: 81 planned points.
+Placement lowers 45.0 mm to the taught board-level pose at (0,1), layer 0.
+Retreat: 81 planned points.
+After release, retreat straight up 45.0 mm for the camera.
+Planned tool rise: 45.0 mm.
+MoveIt planning preview passed for (2,2). No hardware commands sent.
+Saved grasp trajectory to /Users/lakki/Desktop/robotics-proj/6341-robotics-project/vision-service/setup-data/service-jobs/59bfc3aaf3f848339b6fcdb3ea3db5f5/grasp-1.json.
+WARNING: Robot has the following self collisions in neutral position:
+  -base_link_2 collides with shoulder_link_2
+  -shoulder_link_0 collides with upper_arm_link_1
+  -upper_arm_link_0 collides with lower_arm_link_0
+  -lower_arm_link_2 collides with wrist_link_1
+  -wrist_link_0 collides with gripper_link_1
+  -gripper_link_0 collides with moving_jaw_so101_v1_link_0
+Jaw alignment reference: physically taught board orientation
+Cell (2, 1): jaws align with board columns (base-frame heading +116.8°); wrist change +1.1°.
+Planned 45.0 mm descent and lift with 246 commands.
+Joint speed caps: 10°/s descent, 5°/s lift.
+Start at hover joints (degrees): shoulder_pan=6.92, shoulder_lift=9.17, elbow_flex=0.94, wrist_flex=89.19, wrist_roll=-53.16
+Cell (2, 1): jaws align with board columns (base-frame heading +116.8°); wrist change -83.8°.
+Cell (0, 0) correction: forward +5 mm, right +12.7 mm.
+Destination (0,0) layer 1: placement raised 28.4 mm above its taught board pose; XY correction -0.2, +12.9 mm.
+Cell (0, 0): jaws align with board columns (base-frame heading +116.8°); wrist change -0.6°.
+Planned 16.6 mm descent and lift with 104 commands.
+Joint speed caps: 10°/s descent, 5°/s lift.
+Start at hover joints (degrees): shoulder_pan=25.23, shoulder_lift=-17.67, elbow_flex=30.08, wrist_flex=85.98, wrist_roll=-34.90
+Cell (0, 0): jaws align with board columns (base-frame heading +116.8°); wrist change -0.0°.
+Prepared (2,1) targets for MoveIt at /Users/lakki/Desktop/robotics-proj/6341-robotics-project/vision-service/setup-data/service-jobs/59bfc3aaf3f848339b6fcdb3ea3db5f5/targets-2.json.
+Running: /bin/zsh -c source /opt/homebrew/opt/ros2-jazzy/setup.zsh && exec /Library/Frameworks/Python.framework/Versions/3.11/bin/python3 -B "$@" so101-plan /Users/lakki/Desktop/robotics-proj/6341-robotics-project/vision-service/moveit_pick.py 2 1 --plan --workspace /Users/lakki/Desktop/robotics-proj/6341-robotics-project/vision-service/setup-data/3x6-full/workspace.json --pickup-poses /Users/lakki/Desktop/robotics-proj/6341-robotics-project/vision-service/setup-data/3x6-full/pickup_poses.json --targets /Users/lakki/Desktop/robotics-proj/6341-robotics-project/vision-service/setup-data/service-jobs/59bfc3aaf3f848339b6fcdb3ea3db5f5/targets-2.json --export-grasp /Users/lakki/Desktop/robotics-proj/6341-robotics-project/vision-service/setup-data/service-jobs/59bfc3aaf3f848339b6fcdb3ea3db5f5/grasp-2.json
+Clearance: 11 planned points.
+Plan sets the travel height vertically before approaching the grid.
+OrientPickup: 299 planned points.
+Pickup turn finishes before translation to the block.
+Standoff: level travel above the grid with wrist compensation.
+Standoff: 135 planned points.
+Descent: 67 planned points.
+Lift: 67 planned points.
+ClearancePlace: 12 planned points.
+OrientPlace: 1 planned points.
+Placement turn finishes before translation to the destination.
+Transfer: level travel above the grid with wrist compensation.
+Transfer: 113 planned points.
+Place: 32 planned points.
+Placement lowers 16.6 mm to the taught board-level pose at (0,0), layer 1.
+Retreat: 32 planned points.
+After release, retreat straight up 16.6 mm for the camera.
+Planned tool rise: 45.0 mm.
+MoveIt planning preview passed for (2,1). No hardware commands sent.
+Saved grasp trajectory to /Users/lakki/Desktop/robotics-proj/6341-robotics-project/vision-service/setup-data/service-jobs/59bfc3aaf3f848339b6fcdb3ea3db5f5/grasp-2.json.
+All 3 MoveIt trajectories planned. No hardware commands sent.
+2026-12-06 15:21:48.677 python[30614:1478743] WARNING: AVCaptureDeviceTypeExternal is deprecated for Continuity Cameras. Please use AVCaptureDeviceTypeContinuityCamera and add NSCameraUseContinuityCameraDeviceType to your Info.plist.
+Running: /Users/lakki/miniforge3/envs/lerobot/bin/python -B /Users/lakki/Desktop/robotics-proj/6341-robotics-project/vision-service/run_moveit_empty.py /Users/lakki/Desktop/robotics-proj/6341-robotics-project/vision-service/setup-data/service-jobs/59bfc3aaf3f848339b6fcdb3ea3db5f5/grasp-0.json --grasp --batch --speed 15 --port /dev/tty.usbmodem5B3E0906941 --robot-id my_awesome_follower_arm --execute
+WARNING: Robot has the following self collisions in neutral position:
+  -base_link_2 collides with shoulder_link_2
+  -shoulder_link_0 collides with upper_arm_link_1
+  -upper_arm_link_0 collides with lower_arm_link_0
+  -lower_arm_link_2 collides with wrist_link_1
+  -wrist_link_0 collides with gripper_link_1
+  -gripper_link_0 collides with moving_jaw_so101_v1_link_0
+Taught gripper positions: open 20.5803, grasp 9.04723.
+Pick (2,0) -> place (0,0), layer 0. Gripper stays closed through Lift, Transfer, and Place.
+AutoStart: 260 waypoints, 8.6s at up to 15°/s.
+OrientPickup: 299 waypoints, 9.9s at up to 15°/s.
+Standoff: 162 waypoints, 5.4s at up to 15°/s.
+Descent: 66 waypoints, 2.2s at up to 15°/s.
+Lift: 66 waypoints, 6.5s at up to 5°/s.
+ClearancePlace: 10 waypoints, 0.9s at up to 5°/s.
+OrientPlace: 308 waypoints, 30.6s at up to 5°/s.
+Transfer: 138 waypoints, 13.7s at up to 5°/s.
+Place: 76 waypoints, 7.5s at up to 5°/s.
+Retreat: 76 waypoints, 7.5s at up to 5°/s.
+Required start (degrees): shoulder_pan=39.74, shoulder_lift=-18.20, elbow_flex=-38.90, wrist_flex=87.12, wrist_roll=-35.03
+Starting AutoStart.
+AutoStart complete. Largest endpoint error 1.33°.
+Starting OrientPickup.
+Opening gripper at OrientPickup.
+OrientPickup complete. Largest endpoint error 1.44°.
+OrientPickup: measured jaw heading error 0.50 degrees.
+Starting Standoff.
+Opening gripper at Standoff.
+Before Standoff: measured jaw heading error 0.59 degrees.
+Standoff complete. Largest endpoint error 1.97°.
+Standoff: measured jaw heading error 0.11 degrees.
+Starting Descent.
+Before Descent: measured jaw heading error 0.02 degrees.
+Descent complete. Largest endpoint error 0.29°.
+Descent: measured jaw heading error 0.11 degrees.
+Starting Lift.
+Before Lift: measured jaw heading error 0.27 degrees.
+Lift complete. Largest endpoint error 2.86°.
+Lift: measured jaw heading error 0.08 degrees.
+Starting ClearancePlace.
+Before ClearancePlace: measured jaw heading error 0.08 degrees.
+ClearancePlace complete. Largest endpoint error 2.97°.
+ClearancePlace: measured jaw heading error 0.04 degrees.
+Starting OrientPlace.
+OrientPlace complete. Largest endpoint error 3.18°.
+OrientPlace: measured jaw heading error 0.06 degrees.
+Starting Transfer.
+Before Transfer: measured jaw heading error 0.06 degrees.
+Transfer complete. Largest endpoint error 1.87°.
+Transfer: measured jaw heading error 0.36 degrees.
+Starting Place.
+Before Place: measured jaw heading error 0.36 degrees.
+Place complete. Largest endpoint error 0.41°.
+Place: measured jaw heading error 0.10 degrees.
+Starting Retreat.
+Opening gripper at Retreat.
+Release confirmed: jaw 20.31, requested 20.58.
+Retreat replanned from the released position: straight up 45.0 mm, holding X/Y and gripper orientation; first 30 mm capped at 2 degrees/sec.
+Before Retreat: measured jaw heading error 0.07 degrees.
+Retreat: measured-progress vertical tracking enabled; sideways stop limit 3 mm.
+Motion stopped: Retreat stopped: no acceptable progress for 4 seconds; sideways 1.6 mm (advance limit 1.5 mm), height error +0.6 mm (limit +/-3 mm), largest joint error 0.29 degrees (limit 0.5), largest servo trim 1.20 degrees (cap 3).
+Sent a hold command at the measured pose after the failed move.
+Motor torque may still be enabled.
+MoveIt replay failed: Retreat stopped: no acceptable progress for 4 seconds; sideways 1.6 mm (advance limit 1.5 mm), height error +0.6 mm (limit +/-3 mm), largest joint error 0.29 degrees (limit 0.5), largest servo trim 1.20 degrees (cap 3).
+Assembly execute stopped: --execute: worker exited with code 1; see job.log.

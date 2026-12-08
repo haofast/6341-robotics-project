@@ -1,6 +1,6 @@
 {
   "open_position": 20.58029689608637,
-  "grasp_close_margin": 6.0,
+  "grasp_position": 12.0,
   "cube_width_mm": 25.4,
   "manually_set_gap_mm": 28.0,
   "robot_id": "my_awesome_follower_arm"

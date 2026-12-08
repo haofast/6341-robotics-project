@@ -1,0 +1,93 @@
+{
+  "initial": {
+    "blocks": [
+      {
+        "color": "blue",
+        "posX": 0,
+        "posY": 0,
+        "posZ": 0
+      },
+      {
+        "color": "green",
+        "posX": 3,
+        "posY": 0,
+        "posZ": 1
+      },
+      {
+        "color": "red",
+        "posX": 5,
+        "posY": 0,
+        "posZ": 1
+      }
+    ]
+  },
+  "target": {
+    "blocks": [
+      {
+        "color": "blue",
+        "posX": 2,
+        "posY": 0,
+        "posZ": 1
+      },
+      {
+        "color": "red",
+        "posX": 4,
+        "posY": 0,
+        "posZ": 1
+      },
+      {
+        "color": "green",
+        "posX": 3,
+        "posY": 0,
+        "posZ": 0
+      }
+    ]
+  },
+  "moves": [
+    {
+      "color": "blue",
+      "from": {
+        "posX": 0,
+        "posY": 0,
+        "posZ": 0
+      },
+      "to": {
+        "posX": 2,
+        "posY": 0,
+        "posZ": 1
+      },
+      "placement": "final"
+    },
+    {
+      "color": "green",
+      "from": {
+        "posX": 3,
+        "posY": 0,
+        "posZ": 1
+      },
+      "to": {
+        "posX": 3,
+        "posY": 0,
+        "posZ": 0
+      },
+      "placement": "final"
+    },
+    {
+      "color": "red",
+      "from": {
+        "posX": 5,
+        "posY": 0,
+        "posZ": 1
+      },
+      "to": {
+        "posX": 4,
+        "posY": 0,
+        "posZ": 1
+      },
+      "placement": "final"
+    }
+  ],
+  "plans": [],
+  "simulation": false,
+  "status": "planning"
+}

@@ -1,0 +1,26 @@
+{
+  "status": "running",
+  "completed_moves": 3,
+  "blocks": {
+    "blocks": [
+      {
+        "color": "blue",
+        "posX": 0,
+        "posY": 0,
+        "posZ": 0
+      },
+      {
+        "color": "red",
+        "posX": 1,
+        "posY": 0,
+        "posZ": 0
+      },
+      {
+        "color": "green",
+        "posX": 1,
+        "posY": 1,
+        "posZ": 0
+      }
+    ]
+  }
+}

@@ -9,15 +9,12 @@ CALIBRATION = Path(__file__).resolve().parent / "setup-data/gripper_calibration.
 
 
 def cube_grasp(taught_grasp):
-    """Close beyond the taught contact position, on the calibrated 0–100 scale."""
-    taught = float(taught_grasp)
+    """Use one shared closing target across cells and jaw orientations (0–100)."""
     saved = json.loads(CALIBRATION.read_text()) if CALIBRATION.exists() else {}
-    margin = float(saved.get("grasp_close_margin", 2.0))
-    if not math.isfinite(taught) or not 0 <= taught <= 100:
-        raise ValueError("Taught grasp must be within the calibrated 0–100 range.")
-    if not math.isfinite(margin) or not 0 <= margin <= 10:
-        raise ValueError("grasp_close_margin must be between 0 and 10 calibrated position units.")
-    return max(0.0, taught - margin)
+    closed = float(saved.get("grasp_position", 12.0))
+    if not math.isfinite(closed) or not 0 <= closed <= 100:
+        raise ValueError("grasp_position must be within the calibrated 0–100 range.")
+    return closed
 
 
 def cube_opening(taught_open, grasp):

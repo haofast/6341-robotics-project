@@ -1,0 +1,24 @@
+2026-12-06 14:44:23.214 python[19144:1399438] WARNING: AVCaptureDeviceTypeExternal is deprecated for Continuity Cameras. Please use AVCaptureDeviceTypeContinuityCamera and add NSCameraUseContinuityCameraDeviceType to your Info.plist.
+WARNING: Robot has the following self collisions in neutral position:
+  -base_link_2 collides with shoulder_link_2
+  -shoulder_link_0 collides with upper_arm_link_1
+  -upper_arm_link_0 collides with lower_arm_link_0
+  -lower_arm_link_2 collides with wrist_link_1
+  -wrist_link_0 collides with gripper_link_1
+  -gripper_link_0 collides with moving_jaw_so101_v1_link_0
+Jaw alignment reference: physically taught board orientation
+Cell (2, 1): jaws align with board rows (base-frame heading +26.8°); wrist change +87.1°.
+Planned 60.0 mm descent and lift with 332 commands.
+Joint speed caps: 10°/s descent, 5°/s lift.
+Start at hover joints (degrees): shoulder_pan=3.55, shoulder_lift=9.66, elbow_flex=-5.97, wrist_flex=95.60, wrist_roll=32.79
+Direct level approach unavailable: pre-turn clearance, waypoint 1: joint step is too large.
+Finding an automatic raised staging pose; no manual positioning needed.
+Cell (2, 1): jaws align with board rows (base-frame heading +26.8°); wrist change +83.8°.
+Automatic start: move to raised staging near taught cell 0,0, then turn and approach.
+Placement-center compensation for (0, 2): modeled tool-point shift +0.1, +0.2, +0.0 mm in base XYZ.
+Cell (0, 2): jaws align with board columns (base-frame heading +116.8°); wrist change -0.9°.
+Planned 60.0 mm descent and lift with 405 commands.
+Joint speed caps: 10°/s descent, 5°/s lift.
+Start at hover joints (degrees): shoulder_pan=-0.51, shoulder_lift=-30.96, elbow_flex=35.44, wrist_flex=96.67, wrist_roll=-60.49
+Cell (0, 2): jaws align with board columns (base-frame heading +116.8°); wrist change -85.9°.
+Assembly plan stopped: origin target is outside the URDF joint limits.

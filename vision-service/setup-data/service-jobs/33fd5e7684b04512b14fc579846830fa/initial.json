@@ -1,0 +1,16 @@
+{
+  "blocks": [
+    {
+      "color": "red",
+      "posX": 5,
+      "posY": 0,
+      "posZ": 0
+    },
+    {
+      "color": "blue",
+      "posX": 4,
+      "posY": 0,
+      "posZ": 1
+    }
+  ]
+}

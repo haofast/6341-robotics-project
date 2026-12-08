@@ -13,7 +13,7 @@ interface DraggableBlockProps {
 }
 
 export const DraggableBlock: React.FC<DraggableBlockProps> = ({ block }) => {
-  const { dimensions, selectedBlock } = useSnapshot(workspaceState);
+  const { dimensions, selectedBlock, locked } = useSnapshot(workspaceState);
   const meshRef = useRef<THREE.Mesh>(null!);
   const transformRef = useRef<TransformControlsImpl>(null);
 
@@ -63,7 +63,7 @@ export const DraggableBlock: React.FC<DraggableBlockProps> = ({ block }) => {
         />
       </mesh>
 
-      {block.id === selectedBlock?.id && (
+      {!locked && block.id === selectedBlock?.id && (
         <TransformControls
           ref={transformRef}
           object={meshRef}

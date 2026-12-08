@@ -7,25 +7,30 @@ import { v4 as uuid } from 'uuid';
 export class WorkspaceUtils {
 
   public static clear() {
+    if (workspaceState.locked) return;
     workspaceState.placedBlocks = [];
     workspaceState.selectedBlock = null;
   }
 
   public static addBlock(block: Omit<Block, "id" | "position">) {
+    if (workspaceState.locked) return;
     const newBlock = { id: uuid(), position: WorkspaceUtils.getNextFreePosition(), ...block };
     workspaceState.placedBlocks.push(newBlock);
     workspaceState.selectedBlock = newBlock;
   }
 
   public static updateBlockPosition(block: Block, newPosition: Position) {
+    if (workspaceState.locked) return;
     workspaceState.placedBlocks.find((b) => b.id === block.id)!.position = newPosition;
   }
 
   public static setSelectedBlock(blockId: string | null) {
+    if (workspaceState.locked) return;
     workspaceState.selectedBlock = workspaceState.placedBlocks.find((b) => b.id === blockId) ?? null;
   }
 
   public static scatterBlocks() {
+    if (workspaceState.locked) return;
     this.randomizeBlockPositions();
     this.applyGravityToBlocksPositions();
   }

@@ -15,6 +15,44 @@ def signed_tilt(transform):
     return math.atan2(float(np.dot(transform[:2, 2], radial / length)), -transform[2, 2])
 
 
+def turn_route(start, target, model, limits):
+    """Turn at raised staging with continuous IK, holding the tool center nearby."""
+    start, target = np.asarray(start), np.asarray(target)
+    first, last = model.forward_kinematics(start), model.forward_kinematics(target)
+    if (np.linalg.norm(last[:2,3]-first[:2,3]) > .015 or last[2,3] < first[2,3]-.004):
+        raise ValueError("Raised turn endpoint leaves its staging area.")
+    yaw0 = math.atan2(first[1,0], first[0,0])
+    yaw1 = math.atan2(last[1,0], last[0,0])
+    delta = math.atan2(math.sin(yaw1-yaw0), math.cos(yaw1-yaw0))
+    tilt0, tilt1 = signed_tilt(first), signed_tilt(last)
+    lower, upper = limits
+    count = max(2, math.ceil(abs(math.degrees(delta))), math.ceil(np.max(abs(target-start))))
+    route = [start.copy()]
+    for i in range(1, count):
+        fraction = i/count
+        point = first[:3,3] + fraction*(last[:3,3]-first[:3,3])
+        yaw = yaw0+fraction*delta
+        tilt = tilt0+fraction*(tilt1-tilt0)
+        def errors(q):
+            actual = model.forward_kinematics(q)
+            heading = math.atan2(actual[1,0],actual[0,0])-yaw
+            heading = math.atan2(math.sin(heading),math.cos(heading))
+            return np.r_[(actual[:3,3]-point)/.0005,
+                         heading/math.radians(.25),(signed_tilt(actual)-tilt)/math.radians(1)]
+        solution = least_squares(errors,np.clip(route[-1],lower+1e-7,upper-1e-7),
+                                 bounds=(lower,upper),max_nfev=160,diff_step=1e-4)
+        actual = model.forward_kinematics(solution.x)
+        if (not np.isfinite(solution.x).all() or np.linalg.norm(actual[:3,3]-point)>.001 or
+                np.linalg.norm(actual[:2,3]-first[:2,3])>.015 or actual[2,3]<first[2,3]-.004 or
+                np.max(abs(solution.x-route[-1]))>3 or np.linalg.norm(errors(solution.x)[3:])>2):
+            raise ValueError("Cannot turn smoothly within the raised staging area.")
+        route.append(solution.x.copy())
+    if np.max(abs(target-route[-1]))>3:
+        raise ValueError("Raised turn cannot join its target smoothly.")
+    route.append(target.copy())
+    return np.asarray(route)
+
+
 def level_route(start, target, direction, model, limits):
     """Keep XYZ on a level line and board heading fixed while flex compensates."""
     start, target = np.asarray(start), np.asarray(target)

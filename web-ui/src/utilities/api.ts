@@ -1,52 +1,35 @@
-
 export interface PostPositionRequest {
   blocks: {
-    color: string; // Lowercase string, e.g.,"red" | "green" | "blue"
-    posX: number;  // Left-to-right grid coordinate; 0-indexed from leftmost
-    posY: number;  // Top-to-bottom grid coordinate; 0-indexed from topmost
-    posZ: number;  // Layer height coordinate; 0-indexed from lowest layer
-  }[]
+    color: string;
+    posX: number; // board column, 0–5
+    posY: number; // board row, 0–2
+    posZ: number; // stack layer, 0–1
+  }[];
 }
-
 export interface GetPositionStatusResponse {
   status: "pending" | "running" | "succeeded" | "failed";
   message: string;
 }
+export type GetMotionStatusResponse = GetPositionStatusResponse;
 
-export interface GetMotionStatusResponse {
-  status: "pending" | "running" | "succeeded" | "failed";
-  message: string;
-}
+export const postPosition = (payload: PostPositionRequest) => request<void>("/api/v1/position", "POST", payload);
+export const getPositionStatus = () => request<GetPositionStatusResponse>("/api/v1/position/status");
+export const postMotionStart = () => request<void>("/api/v1/motion/start", "POST");
+export const postMotionStop = () => request<void>("/api/v1/motion/stop", "POST");
+export const getMotionStatus = () => request<GetMotionStatusResponse>("/api/v1/motion/status");
+export const resetBoard = () => request<void>("/api/v1/board/reset", "POST", { confirmed: true });
 
-export async function postPosition(payload: PostPositionRequest) {
-  return post<PostPositionRequest, void>(`/api/v1/position`, payload);
-}
-
-export async function getPositionStatus() {
-  return get<GetPositionStatusResponse>(`/api/v1/position/status`);
-}
-
-export async function postMotionStart() {
-  return post<void, void>(`/api/v1/motion/start`);
-}
-
-export async function postMotionStop() {
-  return post<void, void>(`/api/v1/motion/stop`);
-}
-
-export async function getMotionStatus() {
-  return get<GetMotionStatusResponse>(`/api/v1/position/status`);
-}
-
-async function post<TPayload, TResponse>(url: string, payload?: TPayload) {
-  const body = payload ? JSON.stringify(payload) : undefined;
-  const response = await fetch(url, { method: "POST", body });
-  if (response.ok) return response.json() as Promise<TResponse>;
-  throw new Error(`API request failed: ${response.status}, ${response.statusText}`);
-}
-
-async function get<TResponse>(url: string) {
-  const response = await fetch(url, { method: "GET" });
-  if (response.ok) return response.json() as Promise<TResponse>;
-  throw new Error(`API request failed: ${response.status}, ${response.statusText}`);
+async function request<T>(url: string, method = "GET", payload?: unknown): Promise<T> {
+  const response = await fetch(url, {
+    method,
+    headers: payload === undefined ? undefined : { "Content-Type": "application/json" },
+    body: payload === undefined ? undefined : JSON.stringify(payload),
+  });
+  if (!response.ok) {
+    const error = await response.json().catch(() => ({}));
+    const detail = error.detail ?? error.message ?? response.statusText;
+    throw new Error(typeof detail === "string" ? detail : JSON.stringify(detail));
+  }
+  if (response.status === 204) return undefined as T;
+  return response.json() as Promise<T>;
 }

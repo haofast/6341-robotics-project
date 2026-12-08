@@ -1,0 +1,98 @@
+{
+  "initial": {
+    "blocks": [
+      {
+        "color": "red",
+        "posX": 0,
+        "posY": 0,
+        "posZ": 0
+      },
+      {
+        "color": "green",
+        "posX": 1,
+        "posY": 0,
+        "posZ": 1
+      },
+      {
+        "color": "blue",
+        "posX": 3,
+        "posY": 0,
+        "posZ": 2
+      }
+    ]
+  },
+  "target": {
+    "blocks": [
+      {
+        "color": "blue",
+        "posX": 0,
+        "posY": 0,
+        "posZ": 2
+      },
+      {
+        "color": "red",
+        "posX": 2,
+        "posY": 0,
+        "posZ": 1
+      },
+      {
+        "color": "green",
+        "posX": 0,
+        "posY": 1,
+        "posZ": 2
+      }
+    ]
+  },
+  "moves": [
+    {
+      "color": "blue",
+      "from": {
+        "posX": 3,
+        "posY": 0,
+        "posZ": 2
+      },
+      "to": {
+        "posX": 0,
+        "posY": 0,
+        "posZ": 2
+      },
+      "placement": "final"
+    },
+    {
+      "color": "red",
+      "from": {
+        "posX": 0,
+        "posY": 0,
+        "posZ": 0
+      },
+      "to": {
+        "posX": 2,
+        "posY": 0,
+        "posZ": 1
+      },
+      "placement": "final"
+    },
+    {
+      "color": "green",
+      "from": {
+        "posX": 1,
+        "posY": 0,
+        "posZ": 1
+      },
+      "to": {
+        "posX": 0,
+        "posY": 1,
+        "posZ": 2
+      },
+      "placement": "final"
+    }
+  ],
+  "plans": [
+    "grasp-0.json",
+    "grasp-1.json",
+    "grasp-2.json"
+  ],
+  "simulation": false,
+  "status": "ready",
+  "park_plan": "park.json"
+}

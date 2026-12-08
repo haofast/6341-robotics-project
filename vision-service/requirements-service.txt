@@ -1,0 +1,5 @@
+# Install into the existing LeRobot environment; robot/OpenCV dependencies already live there.
+fastapi>=0.115,<1
+uvicorn>=0.30,<1
+httpx>=0.28,<1
+pydantic>=2,<3

@@ -13,11 +13,12 @@ import sys
 import cv2
 import numpy as np
 from gripper_settings import cube_opening
+from grasp_orientation import calibrated_board, jaw_directions, heading_error_degrees
 
 from moveit_pick import SETUP, URDF
 from pick_block import plan_free_wrist_lift, plan_pick
 from setup import project, save_setup, scan_and_select
-from trace_perimeter import JOINTS, follower, joint_limits, read_pose, release_torque, save_poses
+from trace_perimeter import JOINTS, follower, joint_limits, joint_vector, read_pose, release_torque, save_poses
 
 
 def selected_cells(args, poses):
@@ -25,7 +26,10 @@ def selected_cells(args, poses):
         (r, c) for r in (range(3) if args.row is None else [args.row]) for c in range(6)]
     if any(not (0 <= r < 3 and 0 <= c < 6) for r, c in cells):
         raise ValueError("Cell must be within rows 0–2 and columns 0–5.")
-    return [(r, c) for r, c in cells if args.reteach or f"{r},{c}" not in poses]
+    if args.rotated_only and any(f"{r},{c}" not in poses for r,c in cells):
+        raise ValueError("Teach the normal grasps first, or use --with-rotation instead of --rotated-only.")
+    return [(r, c) for r, c in cells if args.reteach or f"{r},{c}" not in poses
+            or ((args.with_rotation or args.rotated_only) and not poses[f"{r},{c}"].get("axis_grasps"))]
 
 
 def clear_retaught_correction(output, key):
@@ -62,7 +66,7 @@ def release_after_capture(args):
             robot.bus.disconnect(False)
 
 
-def draw_cell(frame, corners, reference_size, row, column):
+def draw_cell(frame, corners, reference_size, row, column, phase="normal"):
     height, width = frame.shape[:2]
     if not np.isclose(width / height, reference_size[0] / reference_size[1], rtol=0.005):
         raise ValueError("Camera aspect ratio changed. Select the board again in a new output directory.")
@@ -85,7 +89,7 @@ def draw_cell(frame, corners, reference_size, row, column):
     center = tuple(project(transform, [(column + 0.5, row + 0.5)])[0].round().astype(int))
     cv2.drawMarker(view, center, (0, 255, 0), cv2.MARKER_CROSS, 20, 2)
     view = cv2.copyMakeBorder(view, 0, 36, 0, 0, cv2.BORDER_CONSTANT)
-    cv2.putText(view, f"Cell ({row},{column}) | Enter capture | Q pause", (8, size[1] + 24),
+    cv2.putText(view, f"Cell ({row},{column}) | {phase} | Enter capture | Q pause", (8, size[1] + 24),
                 cv2.FONT_HERSHEY_SIMPLEX, 0.55, (255, 255, 255), 1, cv2.LINE_AA)
     return view
 
@@ -121,8 +125,21 @@ def teach(output, config, args):
         camera.set(cv2.CAP_PROP_FRAME_HEIGHT, reference_size[1])
         cv2.namedWindow(window, cv2.WINDOW_AUTOSIZE)
         print("Verify the grid overlay is aligned. Keep the camera and board fixed.")
-        for row, column in pending:
-            print(f"Cell ({row},{column}): center a cube on the cross and lightly grip it while it sits flat. "
+        # Finish both grasp orientations at a cell before changing cells.
+        phases = ["rotated"] if args.rotated_only else (["normal", "rotated"] if args.with_rotation else ["normal"])
+        tasks = [(r, c, phase) for r, c in pending for phase in phases]
+        for row, column, phase in tasks:
+            rotated_axis = None
+            phase_label = "normal grasp"
+            if phase == "rotated":
+                directions = jaw_directions(poses, calibrated_board(board, output), model)
+                heading = model.forward_kinematics(joint_vector(poses[f"{row},{column}"]["grasp"]))[:2,0]
+                normal_axis = min(directions, key=lambda axis: heading_error_degrees(heading, directions[axis]))
+                rotated_axis = "rows" if normal_axis == "columns" else "columns"
+                phase_label = f"90-degree grasp, jaws along {rotated_axis}"
+            print(f"Cell ({row},{column}), {phase_label}: center a cube on the cross and lightly grip it flat on the board. "
+                  "For the rotated grasp, lift clear before turning, then reposition over the SAME cube. "
+                  "Align the jaw opening with the indicated board axis, not a fixed wrist angle. "
                   "Close teleop, focus the camera window, and press Enter.", flush=True)
             missed_frames = 0
             while True:
@@ -133,7 +150,7 @@ def teach(output, config, args):
                         raise RuntimeError(f"No frames from overhead camera {index}.")
                     continue
                 missed_frames = 0
-                cv2.imshow(window, draw_cell(frame, corners, reference_size, row, column))
+                cv2.imshow(window, draw_cell(frame, corners, reference_size, row, column, phase_label))
                 key = cv2.waitKey(20) & 0xFF
                 if key in (27, ord("q"), ord("Q")) or cv2.getWindowProperty(window, cv2.WND_PROP_VISIBLE) < 1:
                     raise KeyboardInterrupt
@@ -146,6 +163,11 @@ def teach(output, config, args):
                         "gripper_open": 75.0,
                     }
                     pose["gripper_open"] = cube_opening(pose["gripper_open"], pose["grasp"]["gripper.pos"])
+                    if rotated_axis:
+                        heading = model.forward_kinematics(joint_vector(pose["grasp"]))[:2,0]
+                        error = heading_error_degrees(heading, directions[rotated_axis])
+                        if error > 5:
+                            raise ValueError(f"Rotated jaws must align with board {rotated_axis}; heading error {error:.1f} degrees.")
                     _, _, _, descent, lift = plan_pick(pose, model, limits)
                     _, bottom, grasp = descent[-1]
                     plan_free_wrist_lift(grasp, lift[-1][1][2] - bottom[2], model, limits)
@@ -153,10 +175,14 @@ def teach(output, config, args):
                     print(f"Capture rejected. Check the pose or close teleop and retry Enter. {error}",
                           file=sys.stderr, flush=True)
                     continue
-                poses[f"{row},{column}"] = pose
+                if rotated_axis:
+                    poses[f"{row},{column}"].setdefault("axis_grasps", {})[rotated_axis] = pose
+                else:
+                    poses[f"{row},{column}"] = pose
                 save_poses(path, poses)
-                clear_retaught_correction(output, f"{row},{column}")
-                print(f"Saved cell ({row},{column}). You can restart teleop for the next cell.", flush=True)
+                if not rotated_axis:
+                    clear_retaught_correction(output, f"{row},{column}")
+                print(f"Saved cell ({row},{column}), {phase_label}. Restart teleop for the next capture.", flush=True)
                 release_after_capture(args)
                 break
     finally:
@@ -174,6 +200,9 @@ def main():
     selection.add_argument("--cell", nargs=2, type=int, metavar=("ROW", "COLUMN"),
                            help="teach just one cell (rows 0–2, columns 0–5)")
     parser.add_argument("--reteach", action="store_true", help="replace selected existing poses after each accepted capture")
+    orientation = parser.add_mutually_exclusive_group()
+    orientation.add_argument("--with-rotation", action="store_true", help="teach normal and board-relative 90-degree grasps at each selected cell")
+    orientation.add_argument("--rotated-only", action="store_true", help="teach only the perpendicular grasp, keeping the normal grasp")
     parser.add_argument("--top-camera", type=int, default=0, help="camera used for a new workspace")
     parser.add_argument("--port", default="/dev/tty.usbmodem5B3E0906941")
     parser.add_argument("--robot-id", default="my_awesome_follower_arm")

@@ -1,0 +1,48 @@
+{
+  "detections": [
+    {
+      "color": "red",
+      "row": 0,
+      "column": 5,
+      "center_px": [
+        674.2,
+        32.9
+      ],
+      "near_cell_boundary": false,
+      "large_region": false
+    },
+    {
+      "color": "green",
+      "row": 1,
+      "column": 2,
+      "center_px": [
+        317.1,
+        141.9
+      ],
+      "near_cell_boundary": false,
+      "large_region": false
+    },
+    {
+      "color": "blue",
+      "row": 1,
+      "column": 4,
+      "center_px": [
+        563.6,
+        149.5
+      ],
+      "near_cell_boundary": false,
+      "large_region": false
+    },
+    {
+      "color": "green",
+      "row": 1,
+      "column": 5,
+      "center_px": [
+        631.7,
+        168.0
+      ],
+      "near_cell_boundary": false,
+      "large_region": false
+    }
+  ]
+}

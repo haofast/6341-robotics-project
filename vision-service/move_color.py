@@ -31,6 +31,8 @@ def destination_layer(detections, row, column, requested=None):
 
 
 def locate(args, config):
+    from cube_colors import load_color_profiles
+    color_profiles = load_color_profiles(args.setup)
     profile_path = args.setup / "blue_calibration.json"
     profile = json.loads(profile_path.read_text()) if profile_path.exists() else None
     camera_index = config["cameras"]["top_down"]
@@ -54,7 +56,7 @@ def locate(args, config):
             if not ok or frame is None:
                 raise RuntimeError("Camera stopped providing frames.")
             view = board_view(frame, config)
-            detections = detect_cubes(view, config, blue_profile=profile)
+            detections = detect_cubes(view, config, blue_profile=profile, color_profiles=color_profiles)
             matches = [d for d in detections if d["color"] == args.color]
             candidate = matches[0] if len(matches) == 1 else None
             reason = f"Expected one {args.color} cube; detected {len(matches)}."

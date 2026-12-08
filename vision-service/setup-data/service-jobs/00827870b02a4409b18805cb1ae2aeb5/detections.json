@@ -1,0 +1,15 @@
+{
+  "detections": [
+    {
+      "color": "red",
+      "row": 0,
+      "column": 0,
+      "center_px": [
+        68.1,
+        47.7
+      ],
+      "near_cell_boundary": false,
+      "large_region": false
+    }
+  ]
+}

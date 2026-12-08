@@ -1,0 +1,12 @@
+{
+  "setup": "/Users/lakki/Desktop/robotics-proj/6341-robotics-project/vision-service/setup-data/3x6-full",
+  "jobs": "/Users/lakki/Desktop/robotics-proj/6341-robotics-project/vision-service/setup-data/service-jobs",
+  "ledger": "/Users/lakki/Desktop/robotics-proj/6341-robotics-project/vision-service/setup-data/service-jobs/board-state.json",
+  "port": "/dev/tty.usbmodem5B3E0906941",
+  "robot_id": "my_awesome_follower_arm",
+  "speed": 15,
+  "lift_mm": 60,
+  "layers": 2,
+  "simulate": false,
+  "image": null
+}
