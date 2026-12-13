@@ -45,9 +45,12 @@ def placement_adjustments(args):
     fields = ("drop_row_offset", "drop_column_offset", "drop_raise_mm")
     values = dict.fromkeys(fields, 0.0)
     values["column_shift_mm"] = 0.0
+    values["stack_forward_mm"] = 0.0
     path = args.workspace.parent / "placement_calibration.json"
     if path.exists():
         calibration = json.loads(path.read_text())
+        if args.drop_layer > 0:
+            values["stack_forward_mm"] = float(calibration.get("stack_forward_mm", 0))
         values["column_shift_mm"] = float(calibration.get("row_corrections", {}).get(str(args.drop[0]), {}).get("column_shift_mm", 0))
         anchors = calibration.get("layers", {}).get(str(args.drop_layer), [])
         anchors = sorted(anchors, key=lambda anchor: anchor["row"])
@@ -91,7 +94,8 @@ def adjusted_placement_pose(args, poses, model, limits):
     column_offset = adjustments["drop_column_offset"]
     height_mm = args.drop_layer * 25.4 + adjustments["drop_raise_mm"]
     column_shift_mm = adjustments["column_shift_mm"]
-    if height_mm or row_offset or column_offset or column_shift_mm:
+    stack_forward_mm = adjustments["stack_forward_mm"]
+    if height_mm or row_offset or column_offset or column_shift_mm or stack_forward_mm:
         clearance = float(placed.get("lift_mm", 40)) - height_mm
         if clearance < 5:
             raise ValueError("Increase --lift-mm to provide at least 5 mm above the stack placement.")
@@ -103,7 +107,8 @@ def adjusted_placement_pose(args, poses, model, limits):
         for axis, offset, count in (
                 (0, row_offset, board["rows"]),
                 (1, column_offset, board["columns"])):
-            shift_mm = column_shift_mm if axis == 1 else 0
+            # Positive row direction points away from row 0 toward row 2.
+            shift_mm = column_shift_mm if axis == 1 else stack_forward_mm
             if not offset and not shift_mm:
                 continue
             before = list(args.drop)

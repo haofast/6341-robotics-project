@@ -1,0 +1,12 @@
+{
+  "robot_id": "my_awesome_follower_arm",
+  "supported_when_torque_off": true,
+  "units": "degrees",
+  "joints": {
+    "shoulder_pan.pos": 61.53846153846154,
+    "shoulder_lift.pos": -48.7032967032967,
+    "elbow_flex.pos": 18.32967032967033,
+    "wrist_flex.pos": 77.36263736263736,
+    "wrist_roll.pos": -68.96703296703296
+  }
+}

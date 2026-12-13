@@ -6,7 +6,8 @@
   "downward_grasp_axes": {},
   "grasp_position_offsets_cells": {},
   "grasp_position_offsets_mm": {"0,0": {"rows": {"forward_mm": 5}}},
-  "gripper_center_note": "Global cell, row, stacking, rotation-center and joint-trim corrections remain disabled. Only explicit orientation-specific grasp position adjustments apply.",
+  "stack_forward_mm": 0.50,
+  "gripper_center_note": "Stacked placements shift 0.50 mm toward increasing row. Other global cell, row, rotation-center and joint-trim corrections remain disabled. Explicit orientation-specific grasp position adjustments also apply.",
   "layers": {},
   "row_corrections": {}
 }

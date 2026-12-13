@@ -1,0 +1,16 @@
+2026-12-08 14:32:09.675 python[14825:2543831] WARNING: AVCaptureDeviceTypeExternal is deprecated for Continuity Cameras. Please use AVCaptureDeviceTypeContinuityCamera and add NSCameraUseContinuityCameraDeviceType to your Info.plist.
+Assembly plan stopped: FeetechMotorsBus motor check failed on port '/dev/tty.usbmodem5B3E0906941':
+
+Missing motor IDs:
+  - 1 (expected model: 777)
+  - 2 (expected model: 777)
+  - 3 (expected model: 777)
+  - 4 (expected model: 777)
+  - 5 (expected model: 777)
+  - 6 (expected model: 777)
+
+Full expected motor list (id: model_number):
+{1: 777, 2: 777, 3: 777, 4: 777, 5: 777, 6: 777}
+
+Full found motor list (id: model_number):
+{}
