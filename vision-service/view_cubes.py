@@ -1,6 +1,4 @@
 #!/usr/bin/env python3
-"""Preview visible red, green, and blue cubes in calibrated board cells."""
-
 import argparse
 from contextlib import suppress
 import json
@@ -14,31 +12,28 @@ import numpy as np
 from cube_colors import load_color_profiles, save_color_profiles, sample_color, hue_distance
 
 
-# Use a common rectified cell resolution and display palette across preview and production scans.
 ROOT = Path(__file__).resolve().parent
 COLORS = {"red": (40, 40, 255), "green": (40, 220, 40), "blue": (255, 130, 40)}
 PIXELS_PER_CELL = 120
 
 
 def board_view(frame, config):
-    # Rectify the selected board to fixed-size cells so detection maps consistently to grid coordinates.
     board = config["board"]
     size = np.asarray(board["top_down_frame_size_px"], dtype=float)
     corners = np.asarray(board["top_down_corners_px"], dtype=float)
 
     if size.shape != (2,) or np.any(size <= 0) or corners.shape != (4, 2) or not np.isfinite(corners).all():
-        raise ValueError("Invalid saved board geometry.")
+        raise ValueError("Invalid saved board shape")
 
     height, width = frame.shape[:2]
 
     if not math.isclose(width / height, size[0] / size[1], rel_tol=0.005):
-        raise ValueError("Camera aspect ratio changed. Redo board setup or use the original camera resolution.")
+        raise ValueError("Camera shape changed; run board setup again")
 
     corners = np.float32(corners * (np.array([width, height]) / size))
     rows, columns = int(board["rows"]), int(board["columns"])
     w, h = columns * PIXELS_PER_CELL, rows * PIXELS_PER_CELL
 
-    # Map the outer board corners to fixed-size cells so scan coordinates are independent of perspective.
     transform = cv2.getPerspectiveTransform(
         corners,
         np.float32(
@@ -56,19 +51,15 @@ def board_view(frame, config):
 def detect_cubes(
     view, config, min_saturation=80, min_value=50, blue_min_value=25, blue_profile=None, color_profiles=None
 ):
-    # Combine calibrated color evidence with region geometry before assigning a cube to a cell.
     hsv = cv2.cvtColor(view, cv2.COLOR_BGR2HSV)
     hue, saturation, value = cv2.split(hsv)
 
-    # Enhance brightness locally without changing hue or saturation.
     enhanced_value = cv2.createCLAHE(clipLimit=2.0, tileGridSize=(8, 8)).apply(value)
     channels = view.astype(np.int16)
     chroma = channels.max(axis=2) - channels.min(axis=2)
     bands = {
         "red": (hue <= 10) | (hue >= 170),
 
-        # The green cube can appear teal under the overhead camera (H=88–89).
-        # Include that range while keeping blue's existing H>=90 boundary.
         "green": (hue >= 35) & (hue <= 89),
         "blue": (hue >= 90) & (hue <= 135),
     }
@@ -89,8 +80,6 @@ def detect_cubes(
         if color in profiles:
             centers = [s["hue"] for s in profiles[color]]
 
-            # Keep red narrow enough to exclude the brown chessboard; multiple
-            # lighting samples expand coverage without swallowing orange wood.
             tolerance = {"red": 8.0, "green": 10.0, "blue": 12.0}[color]
             bands[color] = hue_distance(hue, centers) <= tolerance
 
@@ -99,8 +88,6 @@ def detect_cubes(
     scores = np.stack(scores)
     winner = np.argmin(scores, axis=0)
 
-    # A learned teal/blue range can overlap. Assign reliable pixels once only;
-    # leave very similar competing scores unknown instead of inventing a color.
     ordered = np.sort(scores, axis=0)
     margin = np.zeros_like(ordered[0])
     np.subtract(ordered[1], ordered[0], out=margin, where=np.isfinite(ordered[0]))
@@ -111,10 +98,8 @@ def detect_cubes(
     square = float(config["board"]["square_size_mm"])
     cube = float(config["cube_size_mm"])
 
-    # Use the physical cube-to-square ratio to reject regions that are too small or too large to be plausible cubes.
     expected_area = (PIXELS_PER_CELL * cube / square) ** 2
 
-    # Keep ambiguity information with each region so production scans can reject uncertain cells.
     detections = []
     kernel = np.ones((3, 3), np.uint8)
 
@@ -139,7 +124,6 @@ def detect_cubes(
             & (enhanced_value >= brightness)
         )
 
-        # Grow only matching-color regions that contain reliable color evidence.
         weak_saturation = max(35, saturation_floor * 0.8) if color in profiles else saturation_floor
         weak = band & (saturation >= weak_saturation) & (chroma >= 8) & (value >= max(12, brightness * 0.35))
         mask = np.uint8(weak) * 255
@@ -178,7 +162,6 @@ def detect_cubes(
             row, column = int(y / PIXELS_PER_CELL), int(x / PIXELS_PER_CELL)
             dx, dy = x / PIXELS_PER_CELL, y / PIXELS_PER_CELL
 
-            # Flag uncertain cell assignment rather than sending a boundary-centered region directly to the robot.
             near_boundary = min(dx % 1, 1 - dx % 1, dy % 1, 1 - dy % 1) < 0.15
             detections.append(
                 {
@@ -195,7 +178,6 @@ def detect_cubes(
 
 
 def annotate(view, detections, config):
-    # Expose ambiguous detections in the preview rather than hiding them behind a confident cell label.
     result = view.copy()
     rows, columns = config["board"]["rows"], config["board"]["columns"]
 
@@ -237,29 +219,27 @@ def annotate(view, detections, config):
 
 
 def report(detections):
-    # Make the selected color, cell, and ambiguity flags inspectable outside the image overlay.
     if not detections:
-        print("No colored cubes detected.", flush=True)
+        print("No colored cubes found", flush=True)
 
     for item in detections:
-        note = " — verify boundary/merged region" if item["near_cell_boundary"] or item["large_region"] else ""
+        note = "Check cell edges or joined cubes" if item["near_cell_boundary"] or item["large_region"] else ""
         print(f"{item['color']}: ({item['row']}, {item['column']}){note}", flush=True)
 
 
 def main():
-    # Share production detection with the interactive preview and color-sampling workflow.
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--workspace", type=Path, default=ROOT / "setup-data/3x6-full/workspace.json")
-    parser.add_argument("--camera", type=int, help="override saved overhead camera index")
-    parser.add_argument("--image", type=Path, help="inspect an image taken with the calibrated camera")
-    parser.add_argument("--json", type=Path, help="save current detections when S is pressed or on exit")
+    parser.add_argument("--camera", type=int, help="Choose another camera index")
+    parser.add_argument("--image", type=Path, help="Check an image from this camera")
+    parser.add_argument("--json", type=Path, help="Save detections on S or exit")
     parser.add_argument("--min-saturation", type=int, default=80)
     parser.add_argument("--min-value", type=int, default=50)
-    parser.add_argument("--blue-min-value", type=int, default=25, help="brightness cutoff for dark blue (default 25)")
+    parser.add_argument("--blue-min-value", type=int, default=25, help="Dark blue brightness cutoff; default 25")
     args = parser.parse_args()
 
     if not (0 <= args.min_saturation <= 255 and 0 <= args.min_value <= 255 and 0 <= args.blue_min_value <= 255):
-        parser.error("HSV thresholds must be in 0–255.")
+        parser.error("Color limits must be between 0 and 255")
 
     camera = None
     detections = []
@@ -268,40 +248,38 @@ def main():
     try:
         config = json.loads(args.workspace.read_text())
 
-        # Load the same saved color calibration used by headless assembly scans.
         profile_path = args.workspace.parent / "blue_calibration.json"
         blue_profile = json.loads(profile_path.read_text()) if profile_path.exists() else None
         color_profiles = load_color_profiles(args.workspace.parent)
 
         if color_profiles:
-            print("Using multi-lighting calibration for: " + ", ".join(color_profiles))
+            print("Using saved color samples: " + ", ".join(color_profiles))
 
         if blue_profile is not None:
-            print(f"Using legacy blue calibration from {profile_path} unless blue has new samples.")
+            print("Using older blue color samples")
 
         if args.image:
             frame = cv2.imread(str(args.image))
 
             if frame is None:
-                raise ValueError(f"Could not read {args.image}.")
+                raise ValueError(f'Cannot read image {args.image}')
         else:
             index = config["cameras"]["top_down"] if args.camera is None else args.camera
             camera = cv2.VideoCapture(index, cv2.CAP_AVFOUNDATION if sys.platform == "darwin" else cv2.CAP_ANY)
 
             if not camera.isOpened():
-                raise RuntimeError(f"Could not open camera {index}.")
+                raise RuntimeError(f'Cannot open camera {index}')
 
             width, height = config["board"]["top_down_frame_size_px"]
             camera.set(cv2.CAP_PROP_FRAME_WIDTH, width)
             camera.set(cv2.CAP_PROP_FRAME_HEIGHT, height)
 
-        print("Check grid alignment. Move the arm out of view. P prints, S saves JSON, Q quits.")
-        window = "Cube positions — rectified overhead board"
+        print("P prints; S saves; Q quits; move arm aside")
+        window = "Cube positions on the board"
         cv2.namedWindow(window, cv2.WINDOW_AUTOSIZE)
         calibration = {"color": None, "view": None}
 
         def sample_selected(event, x, y, flags, parameter):
-            # Accumulate lighting samples for the selected color while keeping previous useful examples.
             if event != cv2.EVENT_LBUTTONDOWN or calibration["color"] is None or calibration["view"] is None:
                 return
 
@@ -315,18 +293,15 @@ def main():
                 save_color_profiles(args.workspace.parent, color_profiles)
                 calibration["color"] = None
                 print(
-                    f"Saved {color} sample #{len(samples)}: hue {sample['hue']:.1f}, "
-                    f"saturation {sample['saturation']:.0f}, brightness {sample['value']:.0f}. "
-                    "Sample this cube again in a differently lit cell.",
+                    f'Saved {color} sample {len(samples)}; try another lighting spot',
                     flush=True,
                 )
             except (OSError, ValueError) as error:
-                print(f"Color sample rejected: {error}", flush=True)
+                print(f"Color sample rejected: {' '.join(str(error).split()[:7]).rstrip('.')}", flush=True)
 
         cv2.setMouseCallback(window, sample_selected)
         print(
-            "R/G/B then click the matching cube to add a sample. Repeat in bright/shaded cells. "
-            "C resets all color calibration. No robot movement is commanded."
+            "R/G/B selects color; click to sample; C resets"
         )
         last_report = None
         pending = None
@@ -337,7 +312,7 @@ def main():
                 ok, frame = camera.read()
 
                 if not ok or frame is None:
-                    raise RuntimeError("Overhead camera stopped providing frames.")
+                    raise RuntimeError("Camera stopped sending images")
 
             view = board_view(frame, config)
             calibration["view"] = view
@@ -362,7 +337,7 @@ def main():
             if key in (ord("r"), ord("g"), ord("b")):
                 calibration["color"] = {ord("r"): "red", ord("g"): "green", ord("b"): "blue"}[key]
                 print(
-                    f"Click the colored top face of the {calibration['color']} cube, avoiding glare/edges.", flush=True
+                    f"Click the colored top of the {calibration['color']} cube", flush=True
                 )
 
             if key == ord("c"):
@@ -371,7 +346,7 @@ def main():
                 calibration["color"] = None
                 profile_path.unlink(missing_ok=True)
                 (args.workspace.parent / "color_calibration.json").unlink(missing_ok=True)
-                print("All color calibration reset.", flush=True)
+                print("Color samples cleared", flush=True)
 
             if key == ord("p"):
                 report(detections)
@@ -385,7 +360,7 @@ def main():
     except KeyboardInterrupt:
         pass
     except (OSError, ValueError, KeyError, RuntimeError, cv2.error) as error:
-        parser.exit(1, f"Cube preview failed: {error}\n")
+        parser.exit(1, f"Cube preview failed: {' '.join(str(error).split()[:7]).rstrip('.')}\n")
     finally:
         if camera is not None:
             camera.release()

@@ -1,9 +1,3 @@
-"""Headless camera -> ordering -> MoveIt -> replay worker for the local service.
-
-The existing interactive robot commands remain available independently.
-Wire coordinates are X=column, Y=row, Z=layer; planner coordinates are X,Y=layer,Z=row.
-"""
-
 import argparse
 from collections import Counter
 import json
@@ -19,12 +13,10 @@ from block_planning import plan_blocks, read_blocks, position_object, save_check
 from grasp_orientation import opening_axis
 
 
-# Resolve worker scripts relative to this file so launching from another directory uses the same code.
 ROOT = Path(__file__).resolve().parent
 
 
 def planner_blocks(wire):
-    # Convert the UI row/layer convention once, before any ordering or motion calculations.
     return {
         "blocks": [
             dict(
@@ -43,14 +35,13 @@ def scan(setup, output, image=None):
     from view_cubes import board_view, detect_cubes, annotate
     from cube_colors import load_color_profiles
 
-    # Use saved camera geometry and color samples so planning and the execution rescan agree.
     config = json.loads((setup / "workspace.json").read_text())
 
     if image:
         frame = cv2.imread(str(image))
 
         if frame is None:
-            raise ValueError(f"Cannot read camera image {image}.")
+            raise ValueError(f'Cannot read image {image}')
     else:
         camera = cv2.VideoCapture(
             config["cameras"]["top_down"], cv2.CAP_AVFOUNDATION if sys.platform == "darwin" else cv2.CAP_ANY
@@ -58,14 +49,13 @@ def scan(setup, output, image=None):
 
         try:
             if not camera.isOpened():
-                raise RuntimeError("Cannot open overhead camera. Close other camera scripts.")
+                raise RuntimeError("Cannot open camera; close other camera apps")
 
             width, height = config["board"]["top_down_frame_size_px"]
             camera.set(cv2.CAP_PROP_FRAME_WIDTH, width)
             camera.set(cv2.CAP_PROP_FRAME_HEIGHT, height)
             frame = None
 
-            # Warm up the exposure, then detect from a single snapshot.
             for _ in range(12):
                 ok, current = camera.read()
 
@@ -73,14 +63,13 @@ def scan(setup, output, image=None):
                     frame = current
 
             if frame is None:
-                raise RuntimeError("Overhead camera returned no frames.")
+                raise RuntimeError("Camera sent no images")
         finally:
             camera.release()
 
     output.mkdir(parents=True, exist_ok=True)
     cv2.imwrite(str(output / "camera.jpg"), frame)
 
-    # Rectify and save the same snapshot used to decide the starting cube cells.
     view = board_view(frame, config)
     profile = setup / "blue_calibration.json"
     detections = detect_cubes(
@@ -91,7 +80,6 @@ def scan(setup, output, image=None):
     )
     cv2.imwrite(str(output / "detections.jpg"), annotate(view, detections, config))
 
-    # Reject duplicate or boundary detections before committing a discrete starting configuration.
     occupied = set()
     blocks = []
 
@@ -99,10 +87,10 @@ def scan(setup, output, image=None):
         key = (d["row"], d["column"])
 
         if key in occupied or d["near_cell_boundary"] or d["large_region"]:
-            raise ValueError(f"Ambiguous cube detection at {key}; center/separate cubes and resubmit.")
+            raise ValueError(f'Center the cubes in cell {key}')
 
         if not (0 <= key[0] < config["board"]["rows"] and 0 <= key[1] < config["board"]["columns"]):
-            raise ValueError("Detected cube is outside the calibrated board.")
+            raise ValueError("Cube is outside the board")
 
         occupied.add(key)
         blocks.append(
@@ -119,7 +107,6 @@ def scan(setup, output, image=None):
 
 
 def visible(blocks):
-    # Compare only the uppermost cube in each cell; the overhead camera cannot see hidden layers.
     top = {}
 
     for b in blocks["blocks"]:
@@ -132,28 +119,24 @@ def visible(blocks):
 
 
 def run(command, log=None, env=None):
-    # Keep child workers in the service process group so a stop reaches nested robot commands.
-    print("Running: " + " ".join(map(str, command)), flush=True)
+    print(f'Running robot step', flush=True)
     process = subprocess.Popen(list(map(str, command)), stdin=subprocess.DEVNULL, env=env)
 
     try:
         code = process.wait()
     except BaseException:
-        # The service signals the whole process group, including the replay.
-        # Wait for its measured-pose hold and serial cleanup before exiting.
         try:
             process.wait(timeout=8)
         except subprocess.TimeoutExpired:
-            raise RuntimeError("Robot worker has not confirmed shutdown; keep the workspace clear.")
+            raise RuntimeError("Robot has not stopped; keep clear")
 
         raise
 
     if code:
-        raise RuntimeError(f"{Path(str(command[-1])).name}: worker exited with code {code}; see job.log.")
+        raise RuntimeError(f"{Path(str(command[-1])).name}: worker exited with code {code}")
 
 
 def ros_plan(row, column, setup, targets, export):
-    # Run ROS planning in its own Python environment while keeping LeRobot in the caller environment.
     command = [
         "/bin/zsh",
         "-c",
@@ -174,14 +157,12 @@ def ros_plan(row, column, setup, targets, export):
         str(export),
     ]
 
-    # Keep ROS diagnostics alongside this job rather than mixing different planning runs.
     environment = os.environ.copy()
     environment.setdefault("ROS_LOG_DIR", str(export.parent / "ros-logs"))
     run(command, env=environment)
 
 
 def plan_job(job, settings):
-    # Prepare every move and the final park before allowing the first physical movement.
     setup = Path(settings["setup"])
 
     if not settings["simulate"]:
@@ -193,7 +174,6 @@ def plan_job(job, settings):
     target = planner_blocks(json.loads((job / "target.json").read_text()))
     initial = scan(setup, job, settings.get("image"))
 
-    # Reuse hidden stack layers only when the visible top cubes still match the saved ledger.
     ledger = Path(settings["ledger"])
 
     if ledger.exists():
@@ -201,10 +181,10 @@ def plan_job(job, settings):
 
         if known.get("status") == "confirmed" and visible(known["blocks"]) == visible(initial):
             initial = known["blocks"]
-            print("Using previously confirmed hidden stack layers; visible top cubes match the new scan.", flush=True)
+            print("Using saved stack positions", flush=True)
         elif any(b["posY"] for b in known.get("blocks", {}).get("blocks", [])):
             raise ValueError(
-                "Visible board no longer matches the known stacks. Unstack cubes on the board and reset the board state before resubmitting."
+                "Board changed; spread cubes out and reset"
             )
 
     board = json.loads((setup / "workspace.json").read_text())["board"]
@@ -215,7 +195,6 @@ def plan_job(job, settings):
     save_checkpoint(job / "planner-target.json", target)
     moves = plan_blocks(initial, target, board["columns"], board["rows"], layers)
 
-    # Persist planning progress separately from the physical board-state ledger.
     manifest = {
         "initial": initial,
         "target": target,
@@ -231,7 +210,7 @@ def plan_job(job, settings):
         manifest["status"] = "ready"
         save_checkpoint(job / "manifest.json", manifest)
         print(
-            f"SIMULATION: camera scan and ordering complete ({len(moves)} moves); no MoveIt or motors accessed.",
+            f'SIMULATION: planned {len(moves)} moves; motors stay off',
             flush=True,
         )
         return
@@ -251,7 +230,6 @@ def plan_job(job, settings):
             occupied = {(z, x, y) for _, x, y, z in state}
             rest = occupied - {(source[2], source[0], source[1])}
 
-            # Translate one discrete relocation into the pickup, placement, and jaw-access inputs.
             args = SimpleNamespace(
                 workspace=setup / "workspace.json",
                 pickup_poses=setup / "pickup_poses.json",
@@ -280,7 +258,6 @@ def plan_job(job, settings):
             data = json.loads(export.read_text())
             last = data["stages"][-1]
 
-            # Chain the next plan from the preceding planned endpoint without moving the arm.
             values = dict(zip(last["joint_names"], last["points"][-1]["rad"]))
             import math
 
@@ -292,8 +269,6 @@ def plan_job(job, settings):
             placed.add(dest)
             save_checkpoint(job / "manifest.json", manifest)
 
-    # Plan the final park now, so an unreachable rest cannot surprise the arm
-    # after all block moves have already executed.
     if not moves:
         from trace_perimeter import read_pose
 
@@ -323,31 +298,26 @@ def plan_job(job, settings):
     manifest["park_plan"] = "park.json"
     manifest["status"] = "ready"
     save_checkpoint(job / "manifest.json", manifest)
-    print(f"All {len(moves)} MoveIt trajectories planned. No hardware commands sent.", flush=True)
+    print(f'Planned {len(moves)} moves', flush=True)
 
 
 def execute_job(job, settings):
-    # Consume only a ready plan whose visible starting board still matches a fresh scan.
     manifest = json.loads((job / "manifest.json").read_text())
 
     if manifest["status"] != "ready":
-        raise ValueError("This plan is not ready or has already been consumed.")
+        raise ValueError()
 
-    # Recheck the board immediately before the first motor command.
     current = scan(Path(settings["setup"]), job / "execution-scan", settings.get("image"))
 
     if visible(current) != visible(manifest["initial"]):
-        raise ValueError("The visible board changed after planning. Resubmit the target to scan and replan.")
+        raise ValueError("Board changed; submit again")
 
     ledger = Path(settings["ledger"])
 
-    # A failed/interrupted move may have picked up a cube. Never invent a new
-    # ground-layer configuration from a top view after such an interruption.
     save_checkpoint(ledger, {"status": "uncertain", "blocks": manifest["initial"], "job": str(job)})
     manifest["status"] = "executing"
     save_checkpoint(job / "manifest.json", manifest)
 
-    # Update confirmed block positions only after the corresponding replay succeeds.
     state = list(read_blocks(manifest["initial"], layers=settings["layers"]))
 
     for index, move in enumerate(manifest["moves"]):
@@ -395,11 +365,11 @@ def execute_job(job, settings):
             raise KeyboardInterrupt
 
         if not manifest.get("park_plan"):
-            raise ValueError("This saved job has no supported parking plan. Resubmit the target to replan.")
+            raise ValueError("No parking plan; submit again")
 
         manifest["status"] = "parking"
         save_checkpoint(job / "manifest.json", manifest)
-        print("All blocks placed. Parking the empty arm before automatic torque release.", flush=True)
+        print("All blocks placed", flush=True)
         run(
             [
                 sys.executable,
@@ -418,9 +388,9 @@ def execute_job(job, settings):
     save_checkpoint(job / "manifest.json", manifest)
     print(
         (
-            "SIMULATION completed; no motors accessed."
+            "SIMULATION complete; motors stayed off"
             if settings["simulate"]
-            else "All moves completed. Arm parked at the supported rest and motor torque disabled."
+            else "All moves complete"
         ),
         flush=True,
     )
@@ -440,12 +410,12 @@ if __name__ == "__main__":
 
             if ledger.exists() and json.loads(ledger.read_text()).get("status") == "uncertain":
                 raise ValueError(
-                    "Board state is uncertain after a stopped/failed move. Reconcile and reset the physical board before scanning again."
+                    "Check the board and reset before trying again"
                 )
 
             plan_job(args.job, settings)
         else:
             execute_job(args.job, settings)
     except (Exception, KeyboardInterrupt) as error:
-        print(f'Assembly {args.mode} stopped: {str(error) or "stop requested"}', file=sys.stderr, flush=True)
+        print(f"Assembly stopped: {' '.join((str(error) or 'stop requested').split()[:8]).rstrip('.')}", file=sys.stderr, flush=True)
         sys.exit(1)

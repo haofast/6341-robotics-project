@@ -83,9 +83,9 @@ The UI/API contract and the existing robot planner use different Y/Z conventions
 
 | Meaning | UI/API | Robot ordering JSON |
 |---|---|---|
-| Column (0–5) | `posX` | `posX` |
-| Row (0–2) | `posY` | `posZ` |
-| Stack layer (0–1) | `posZ` | `posY` |
+| Column (0-5) | `posX` | `posX` |
+| Row (0-2) | `posY` | `posZ` |
+| Stack layer (0-1) | `posZ` | `posY` |
 
 Existing `initial.json`, `target.json` and `block_planning.py` commands keep their original robot-coordinate convention. UI submissions do not edit these example files. Each job gets its own target, detected initial state, ordering, trajectories, images and `job.log` under `vision-service/setup-data/service-jobs/<job-id>/`.
 

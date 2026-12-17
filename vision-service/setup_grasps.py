@@ -1,6 +1,4 @@
 #!/usr/bin/env python3
-"""Select a 3×6 board and teach a grasp at each cell using the overhead camera."""
-
 import argparse
 from contextlib import suppress
 from datetime import datetime
@@ -22,7 +20,6 @@ from trace_perimeter import JOINTS, follower, joint_limits, joint_vector, read_p
 
 
 def selected_cells(args, poses):
-    # Preserve completed teaching unless a cell or missing rotated grasp was explicitly selected.
     cells = (
         [tuple(args.cell)]
         if args.cell is not None
@@ -30,10 +27,10 @@ def selected_cells(args, poses):
     )
 
     if any(not (0 <= r < 3 and 0 <= c < 6) for r, c in cells):
-        raise ValueError("Cell must be within rows 0–2 and columns 0–5.")
+        raise ValueError("Use rows 0-2 and columns 0-5")
 
     if args.rotated_only and any(f"{r},{c}" not in poses for r, c in cells):
-        raise ValueError("Teach the normal grasps first, or use --with-rotation instead of --rotated-only.")
+        raise ValueError("Teach normal grips before rotated grips")
 
     return [
         (r, c)
@@ -45,9 +42,6 @@ def selected_cells(args, poses):
 
 
 def clear_retaught_correction(output, key):
-    """The captured pose already contains the user's manual position fix."""
-
-    # A new physical teaching already contains the correction, so retaining it would apply the offset twice.
     path = output / "cell_corrections.json"
 
     if not path.exists():
@@ -62,32 +56,29 @@ def clear_retaught_correction(output, key):
     shutil.copy2(path, backup)
     del data["cells"][key]
     save_poses(path, data)
-    print(f"Cleared old position offsets for ({key}); backup: {backup}.", flush=True)
+    print(f'Cleared old offsets for cell ({key})', flush=True)
 
 
 def release_after_capture(args):
-    # Require an interactive support acknowledgement before disabling the arm motors.
     if not sys.stdin.isatty():
-        print("Torque left enabled: run interactively to confirm release.", flush=True)
+        print("Motor power stays on; confirm release in a terminal", flush=True)
         return
 
     answer = (
         input(
-            "Cell saved. Support the arm and cube. Press Enter to release motor torque, "
-            "or type keep to leave it enabled: "
+            "Support arm and cube: "
         )
         .strip()
         .lower()
     )
 
     if answer:
-        print("Torque left enabled.", flush=True)
+        print("Motor power stays on", flush=True)
         return
 
     robot = follower(args.port, args.robot_id)
 
     try:
-        # Opening only the bus avoids configuring or enabling motors again.
         robot.bus.connect()
         release_torque(robot)
     finally:
@@ -96,18 +87,16 @@ def release_after_capture(args):
 
 
 def draw_cell(frame, corners, reference_size, row, column, phase="normal"):
-    # Guide teaching using the physical camera cell rather than a modeled arm position.
     height, width = frame.shape[:2]
 
     if not np.isclose(width / height, reference_size[0] / reference_size[1], rtol=0.005):
-        raise ValueError("Camera aspect ratio changed. Select the board again in a new output directory.")
+        raise ValueError("Camera shape changed")
 
     scale = min(1, 960 / width, 680 / height)
     size = (round(width * scale), round(height * scale))
     view = cv2.resize(frame, size)
     destination = corners * (np.array(size) / reference_size)
 
-    # Project board coordinates into the resized preview rather than estimating cell centers by eye.
     transform = cv2.getPerspectiveTransform(
         np.float32(
             [
@@ -140,7 +129,7 @@ def draw_cell(frame, corners, reference_size, row, column, phase="normal"):
     view = cv2.copyMakeBorder(view, 0, 36, 0, 0, cv2.BORDER_CONSTANT)
     cv2.putText(
         view,
-        f"Cell ({row},{column}) | {phase} | Enter capture | Q pause",
+        f'Cell ({row},{column}): {phase}; Enter saves, Q pauses',
         (8, size[1] + 24),
         cv2.FONT_HERSHEY_SIMPLEX,
         0.55,
@@ -154,67 +143,59 @@ def draw_cell(frame, corners, reference_size, row, column, phase="normal"):
 def teach(output, config, args):
     from lerobot.model.kinematics import RobotKinematics
 
-    # Save captures as teaching proceeds so a later cancellation does not discard completed cells.
     board = config["board"]
 
     if (board["rows"], board["columns"]) != (3, 6):
-        raise ValueError("This setup requires a 3×6 workspace.")
+        raise ValueError("Choose a 3x6 workspace")
 
     corners = np.asarray(board["top_down_corners_px"], dtype=float)
     reference_size = np.asarray(board["top_down_frame_size_px"], dtype=float)
     path = output / "pickup_poses.json"
     poses = json.loads(path.read_text()) if path.exists() else {}
 
-    # Resume only the requested unfinished cells; existing captures remain the source for other cells.
     pending = selected_cells(args, poses)
 
     if args.reteach and pending and path.exists():
         backup = path.with_name(f"pickup_poses.backup-{datetime.now().strftime('%Y%m%d-%H%M%S-%f')}.json")
         shutil.copy2(path, backup)
-        print(f"Previous poses backed up to {backup}.")
+        print("Backed up previous positions")
 
     if not pending:
         return
 
 
-    # Keep kinematic validation separate from the camera overlay used for manual positioning.
     model = RobotKinematics(str(URDF), target_frame_name="gripper_frame_link", joint_names=list(JOINTS))
     limits = joint_limits(URDF)
     index = config["cameras"]["top_down"]
     backend = cv2.CAP_AVFOUNDATION if sys.platform == "darwin" else cv2.CAP_ANY
     camera = cv2.VideoCapture(index, backend)
-    window = "Teach board grasps"
+    window = "Teach cube grips"
 
     try:
         if not camera.isOpened():
-            raise RuntimeError(f"Could not open overhead camera {index}.")
+            raise RuntimeError(f'Cannot open camera {index}')
 
         camera.set(cv2.CAP_PROP_FRAME_WIDTH, reference_size[0])
         camera.set(cv2.CAP_PROP_FRAME_HEIGHT, reference_size[1])
         cv2.namedWindow(window, cv2.WINDOW_AUTOSIZE)
-        print("Verify the grid overlay is aligned. Keep the camera and board fixed.")
+        print("Check grid alignment; keep the camera and board fixed")
 
-        # Finish both grasp orientations at a cell before changing cells.
         phases = ["rotated"] if args.rotated_only else (["normal", "rotated"] if args.with_rotation else ["normal"])
         tasks = [(r, c, phase) for r, c in pending for phase in phases]
 
         for row, column, phase in tasks:
-            # Choose a perpendicular board direction from the taught normal grasp, not a fixed wrist-roll angle.
             rotated_axis = None
-            phase_label = "normal grasp"
+            phase_label = "normal grip"
 
             if phase == "rotated":
                 directions = jaw_directions(poses, calibrated_board(board, output), model)
                 heading = model.forward_kinematics(joint_vector(poses[f"{row},{column}"]["grasp"]))[:2, 0]
                 normal_axis = min(directions, key=lambda axis: heading_error_degrees(heading, directions[axis]))
                 rotated_axis = "rows" if normal_axis == "columns" else "columns"
-                phase_label = f"90-degree grasp, jaws along {rotated_axis}"
+                phase_label = "rotated grip"
 
             print(
-                f"Cell ({row},{column}), {phase_label}: center a cube on the cross and lightly grip it flat on the board. "
-                "For the rotated grasp, lift clear before turning, then reposition over the SAME cube. "
-                "Align the jaw opening with the indicated board axis, not a fixed wrist angle. "
-                "Close teleop, focus the camera window, and press Enter.",
+                f'Cell ({row},{column}): {phase_label}; close manual control, Enter saves',
                 flush=True,
             )
             missed_frames = 0
@@ -226,7 +207,7 @@ def teach(output, config, args):
                     missed_frames += 1
 
                     if missed_frames >= 5:
-                        raise RuntimeError(f"No frames from overhead camera {index}.")
+                        raise RuntimeError(f'Camera {index} sent no images')
 
                     continue
 
@@ -254,7 +235,7 @@ def teach(output, config, args):
 
                         if error > 5:
                             raise ValueError(
-                                f"Rotated jaws must align with board {rotated_axis}; heading error {error:.1f} degrees."
+                                f'Align jaws with {rotated_axis}; angle error {error:.1f}°'
                             )
 
                     _, _, _, descent, lift = plan_pick(pose, model, limits)
@@ -262,7 +243,7 @@ def teach(output, config, args):
                     plan_free_wrist_lift(grasp, lift[-1][1][2] - bottom[2], model, limits)
                 except (OSError, RuntimeError, ValueError) as error:
                     print(
-                        f"Capture rejected. Check the pose or close teleop and retry Enter. {error}",
+                        "Grip not saved; check position and close manual control",
                         file=sys.stderr,
                         flush=True,
                     )
@@ -278,7 +259,7 @@ def teach(output, config, args):
                 if not rotated_axis:
                     clear_retaught_correction(output, f"{row},{column}")
 
-                print(f"Saved cell ({row},{column}), {phase_label}. Restart teleop for the next capture.", flush=True)
+                print(f'Saved cell ({row},{column}); restart manual control', flush=True)
                 release_after_capture(args)
                 break
     finally:
@@ -289,34 +270,33 @@ def teach(output, config, args):
 
 
 def main():
-    # Separate board selection and capture options from the existing saved grasp records.
     faulthandler.enable()
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--output", type=Path, default=SETUP, help="setup directory to create or resume")
+    parser.add_argument("--output", type=Path, default=SETUP, help="Setup folder to create or continue")
     selection = parser.add_mutually_exclusive_group()
-    selection.add_argument("--row", type=int, choices=(0, 1, 2), help="teach only this zero-based row")
+    selection.add_argument("--row", type=int, choices=(0, 1, 2), help="Teach one row")
     selection.add_argument(
-        "--cell", nargs=2, type=int, metavar=("ROW", "COLUMN"), help="teach just one cell (rows 0–2, columns 0–5)"
+        "--cell", nargs=2, type=int, metavar=("ROW", "COLUMN"), help="Teach one cell: rows 0-2, columns 0-5"
     )
     parser.add_argument(
-        "--reteach", action="store_true", help="replace selected existing poses after each accepted capture"
+        "--reteach", action="store_true", help="Replace the selected saved positions"
     )
     orientation = parser.add_mutually_exclusive_group()
     orientation.add_argument(
         "--with-rotation",
         action="store_true",
-        help="teach normal and board-relative 90-degree grasps at each selected cell",
+        help="Teach normal and rotated grips at each cell",
     )
     orientation.add_argument(
-        "--rotated-only", action="store_true", help="teach only the perpendicular grasp, keeping the normal grasp"
+        "--rotated-only", action="store_true", help="Teach rotated grips and keep normal grips"
     )
-    parser.add_argument("--top-camera", type=int, default=0, help="camera used for a new workspace")
+    parser.add_argument("--top-camera", type=int, default=0, help="Camera for a new workspace")
     parser.add_argument("--port", default="/dev/tty.usbmodem5B3E0906941")
     parser.add_argument("--robot-id", default="my_awesome_follower_arm")
     args = parser.parse_args()
 
     if args.cell is not None and not (0 <= args.cell[0] < 3 and 0 <= args.cell[1] < 6):
-        parser.error("--cell requires a row from 0 to 2 and column from 0 to 5")
+        parser.error("--cell needs row 0-2 and column 0-5")
 
     output = args.output.expanduser().resolve()
     workspace = output / "workspace.json"
@@ -324,19 +304,19 @@ def main():
     try:
         if not workspace.exists():
             if output.exists():
-                raise ValueError(f"{output} exists without workspace.json. Choose a new output directory.")
+                raise ValueError("Folder has no workspace file")
 
             frame, corners = scan_and_select(args.top_camera, 6)
             save_setup(output, args.top_camera, frame, corners, 6)
 
         teach(output, json.loads(workspace.read_text()), args)
     except KeyboardInterrupt:
-        print(f"Setup paused. Rerun with the same --output to resume from {output}.")
+        print("Setup paused; use the same output folder to continue")
         return 130
     except (ImportError, OSError, RuntimeError, ValueError, KeyError, cv2.error) as error:
-        parser.exit(1, f"Grasp setup failed: {error}\n")
+        parser.exit(1, f"Grasp setup failed: {' '.join(str(error).split()[:7]).rstrip('.')}\n")
 
-    print(f"Selected cells are taught in {output / 'pickup_poses.json'}.")
+    print("Saved the selected cell grips")
     return 0
 
 

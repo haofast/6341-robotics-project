@@ -1,6 +1,4 @@
 #!/usr/bin/env python3
-"""Locate a colored cube with the overhead camera and move it to a taught cell."""
-
 import argparse
 from contextlib import suppress
 import json
@@ -17,19 +15,18 @@ from grasp_orientation import opening_axis
 
 
 def destination_layer(detections, row, column, requested=None):
-    # Only infer a supported stack when the destination has one unambiguous visible cube.
     occupants = [d for d in detections if (d["row"], d["column"]) == (row, column)]
 
     if len(occupants) > 1 or any(d["near_cell_boundary"] or d["large_region"] for d in occupants):
-        raise ValueError("Destination detection is ambiguous. Center the support cube and check the view.")
+        raise ValueError("Center the support cube and check the camera")
 
     occupied = bool(occupants)
 
     if requested == 0 and occupied:
-        raise ValueError("Destination is occupied. Allow automatic stacking or choose a stacking layer.")
+        raise ValueError("Destination occupied; choose another cell or stack layer")
 
     if requested and not occupied:
-        raise ValueError("No support cube is visible at the destination.")
+        raise ValueError("No support cube at the destination")
 
     return int(occupied) if requested is None else requested
 
@@ -37,29 +34,26 @@ def destination_layer(detections, row, column, requested=None):
 def locate(args, config):
     from cube_colors import load_color_profiles
 
-    # Require a stable, operator-confirmed detection before converting camera evidence into a move.
     color_profiles = load_color_profiles(args.setup)
     profile_path = args.setup / "blue_calibration.json"
     profile = json.loads(profile_path.read_text()) if profile_path.exists() else None
     camera_index = config["cameras"]["top_down"]
     camera = cv2.VideoCapture(camera_index, cv2.CAP_AVFOUNDATION if sys.platform == "darwin" else cv2.CAP_ANY)
-    window = "Confirm cube to move"
+    window = "Confirm the cube"
 
-    # Require stable source, destination, and neighbor evidence before accepting the operator confirmation.
     pending = None
     since = time.monotonic()
 
     try:
         if not camera.isOpened():
-            raise RuntimeError(f"Could not open overhead camera {camera_index}.")
+            raise RuntimeError(f'Cannot open camera {camera_index}')
 
         width, height = config["board"]["top_down_frame_size_px"]
         camera.set(cv2.CAP_PROP_FRAME_WIDTH, width)
         camera.set(cv2.CAP_PROP_FRAME_HEIGHT, height)
         cv2.namedWindow(window, cv2.WINDOW_AUTOSIZE)
         print(
-            "Move the arm out of view. Check the live grid and color label. "
-            "Enter confirms the detected cube; Q cancels.",
+            "Move arm aside; Enter confirms the cube, Q cancels",
             flush=True,
         )
         status = None
@@ -68,13 +62,13 @@ def locate(args, config):
             ok, frame = camera.read()
 
             if not ok or frame is None:
-                raise RuntimeError("Camera stopped providing frames.")
+                raise RuntimeError("Camera stopped sending images")
 
             view = board_view(frame, config)
             detections = detect_cubes(view, config, blue_profile=profile, color_profiles=color_profiles)
             matches = [d for d in detections if d["color"] == args.color]
             candidate = matches[0] if len(matches) == 1 else None
-            reason = f"Expected one {args.color} cube; detected {len(matches)}."
+            reason = f'Expected one {args.color} cube; found {len(matches)}'
             signature = None
 
             if candidate is not None:
@@ -82,13 +76,11 @@ def locate(args, config):
                 others = [d for d in detections if d is not candidate and (d["row"], d["column"]) == source]
 
                 if candidate["near_cell_boundary"] or candidate["large_region"] or others:
-                    reason = "Source detection is ambiguous. Center and separate the cube."
+                    reason = "Center and separate the source cube"
                 else:
                     try:
                         layer = destination_layer(detections, args.row, args.column, args.drop_layer)
 
-                        # A single overhead image cannot measure stack heights: treat
-                        # every detected neighbor as tall enough to obstruct the jaws.
                         occupied = {(d["row"], d["column"], max(0, layer)) for d in detections}
                         pick_axis = opening_axis(source, occupied)
                         rest = {p for p in occupied if p[:2] != source}
@@ -98,7 +90,7 @@ def locate(args, config):
                         )
                         signature = (source, layer, target_colors, pick_axis, drop_axis, tuple(sorted(occupied)))
                         action = "stack on the visible cube" if layer else "place on the board"
-                        reason = f"{args.color} at {source} -> ({args.row}, {args.column}): {action}, layer {layer}."
+                        reason = f"{args.color}: {source} -> ({args.row},{args.column}), layer {layer}"
                     except ValueError as error:
                         reason = str(error)
 
@@ -119,26 +111,24 @@ def locate(args, config):
                 continue
 
             if pending is None or time.monotonic() - since < 0.7:
-                print("Wait for one unambiguous cube coordinate, then press Enter.", flush=True)
+                print("Wait for a clear cube reading, then press Enter", flush=True)
                 continue
 
             destination = (args.row, args.column)
 
             if pending[0] == destination:
-                raise ValueError("The cube is already in the destination cell.")
+                raise ValueError("Cube is already at the destination")
 
             args.drop_layer = pending[1]
             args.pick_opening_axis, args.drop_opening_axis = pending[3:5]
             print(
-                f"Jaw opening axes: pickup {args.pick_opening_axis or 'taught'}, "
-                f"placement {args.drop_opening_axis or 'columns (grid aligned)'}.",
+                f"Jaw direction: pickup {args.pick_opening_axis or 'saved'}, placement {args.drop_opening_axis or 'columns'}",
                 flush=True,
             )
 
             if args.drop_layer:
                 print(
-                    f"Stacking above {args.drop_layer} cube(s): "
-                    f"+{args.drop_layer * 25.4:g} mm plus saved calibration.",
+                    f'Placing on layer {args.drop_layer}',
                     flush=True,
                 )
 
@@ -151,7 +141,6 @@ def locate(args, config):
 
 
 def main():
-    # Keep the single-color terminal workflow separate from full-layout assembly jobs.
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("color", type=str.lower, choices=("red", "green", "blue"))
     parser.add_argument("row", type=int)
@@ -161,11 +150,11 @@ def main():
         "--drop-layer",
         type=int,
         default=None,
-        help="override existing cube count; default auto-detects empty vs one visible cube",
+        help="Set the destination stack layer",
     )
     parser.add_argument("--speed", type=float, default=15)
-    parser.add_argument("--preview", action="store_true", help="print the detected move without starting the arm")
-    parser.add_argument("--plan-only", action="store_true", help="prepare and plan with MoveIt without replay")
+    parser.add_argument("--preview", action="store_true", help="Show the move without moving")
+    parser.add_argument("--plan-only", action="store_true", help="Plan the move without moving")
     args = parser.parse_args()
     args.setup = args.setup.expanduser().resolve()
 
@@ -174,22 +163,22 @@ def main():
         board = config["board"]
 
         if not (0 <= args.row < board["rows"] and 0 <= args.column < board["columns"]):
-            raise ValueError("Destination is outside the configured board.")
+            raise ValueError("Destination is outside the board")
 
         if (args.drop_layer is not None and args.drop_layer < 0) or not 0 < args.speed <= 30:
-            raise ValueError("Use a nonnegative layer and speed greater than 0 and at most 30.")
+            raise ValueError("Use a valid layer and speed from 1-30")
 
         source = locate(args, config)
         poses = json.loads((args.setup / "pickup_poses.json").read_text())
 
         for row, column in (source, (args.row, args.column)):
             if f"{row},{column}" not in poses:
-                raise ValueError(f"Cell ({row},{column}) needs a taught grasp.")
+                raise ValueError(f'Teach a grip for cell ({row},{column}) first')
 
-        print(f"Confirmed {args.color}: {source} -> ({args.row},{args.column}).", flush=True)
+        print(f'Moving {args.color}: {source} -> ({args.row},{args.column})', flush=True)
 
         if args.preview:
-            print("Preview complete.")
+            print("Preview complete")
             return 0
 
         environment = os.environ.copy()
@@ -220,10 +209,10 @@ def main():
 
         return subprocess.run(command, env=environment, check=False).returncode
     except KeyboardInterrupt:
-        print("Color move cancelled.")
+        print("Move cancelled")
         return 130
     except (OSError, ValueError, KeyError, RuntimeError, cv2.error) as error:
-        parser.exit(1, f"Color move failed: {error}\n")
+        parser.exit(1, f"Color move failed: {' '.join(str(error).split()[:7]).rstrip('.')}\n")
 
 
 if __name__ == "__main__":

@@ -3,7 +3,7 @@
 set -eu
 
 if (( $# < 2 )); then
-    print -u2 "Usage: zsh vision-service/run_moveit_grasp.zsh ROW COLUMN [SPEED_DEG_PER_SEC] [--drop ROW COLUMN] [--lift-mm MM]"
+    print -u2 "Usage: run_moveit_grasp.zsh ROW COLUMN [SPEED] [OPTIONS]"
     exit 2
 fi
 
@@ -17,7 +17,7 @@ if (( $# > 0 )) && [[ "$1" != --* ]]; then
 fi
 motion_args=(--lift-mm 60 "$@")
 if ! python -c 'import sys; sys.exit(not 0 < float(sys.argv[1]) <= 30)' "$speed" 2>/dev/null; then
-    print -u2 "Speed must be greater than 0 and at most 30 degrees per second."
+    print -u2 "Use a speed above zero, up to 30 degrees/second"
     exit 2
 fi
 
@@ -40,7 +40,7 @@ python "$script_dir/moveit_pick.py" "$row" "$column" \
 )
 
 if [[ "${SO101_PLAN_ONLY:-0}" == 1 ]]; then
-    print "Planning-only test complete. No replay started."
+    print "Plan checked; no movement sent"
     exit 0
 fi
 

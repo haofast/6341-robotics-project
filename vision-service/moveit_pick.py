@@ -1,6 +1,4 @@
 #!/usr/bin/env python3
-"""Prepare or plan a homework-style SO-101 pickup for a taught board cell."""
-
 import argparse
 import json
 import math
@@ -26,24 +24,14 @@ from grasp_orientation import (
 from cell_corrections import corrected_pose, load_corrections
 
 
-# Keep preparation paths and the robot model consistent between the LeRobot and ROS environments.
 ROOT = Path(__file__).resolve().parent
 SETUP = ROOT / "setup-data/3x6"
 URDF = ROOT / "models/so101/so101_wrist_flex_103.urdf"
 
 
 def refine_transit_knots(knots, max_step_rad=math.radians(0.25)):
-    """Sample the reachable joint curve before converting it to Cartesian poses.
-
-    Interpolating sparse SE(3) poses can ask this five-axis arm for an
-    unattainable intermediate orientation, although both endpoints are valid.
-    These samples guide MoveIt's IK along the existing branch. MoveIt still
-    collision-checks and times the entire path; these are not motor commands.
-    """
-
-    # Keep interpolation close to the reachable joint curve before asking MoveIt to solve it again.
     if not math.isfinite(max_step_rad) or max_step_rad <= 0:
-        raise ValueError("Transit sampling step must be positive and finite.")
+        raise ValueError("Use a positive path step size")
 
     result = [list(knots[0])]
 
@@ -55,9 +43,6 @@ def refine_transit_knots(knots, max_step_rad=math.radians(0.25)):
 
 
 def placement_adjustments(args):
-    """Interpolate saved row corrections for the selected placement layer."""
-
-    # Combine saved calibration with explicit overrides without modifying the taught grasp data.
     fields = ("drop_row_offset", "drop_column_offset", "drop_raise_mm")
     values = dict.fromkeys(fields, 0.0)
     values["column_shift_mm"] = 0.0
@@ -74,7 +59,6 @@ def placement_adjustments(args):
             calibration.get("row_corrections", {}).get(str(args.drop[0]), {}).get("column_shift_mm", 0)
         )
 
-        # Interpolate between calibrated rows rather than jumping between unrelated layer corrections.
         anchors = calibration.get("layers", {}).get(str(args.drop_layer), [])
         anchors = sorted(anchors, key=lambda anchor: anchor["row"])
         row = args.drop[0]
@@ -87,7 +71,6 @@ def placement_adjustments(args):
             for field in fields:
                 values[field] = float(low[field]) + weight * (float(high[field]) - float(low[field]))
 
-        # A calibrated row position applies at every stacking height.
         row_correction = calibration.get("row_corrections", {}).get(str(args.drop[0]), {})
 
         for field in ("drop_row_offset", "drop_column_offset"):
@@ -104,7 +87,7 @@ def placement_adjustments(args):
         values["drop_raise_mm"] += args.drop[0] * args.drop_row_raise_mm
 
     if not all(math.isfinite(v) for v in values.values()):
-        raise ValueError("Saved placement corrections must be finite.")
+        raise ValueError("Saved placement offsets contain invalid numbers")
 
     return values
 
@@ -114,7 +97,6 @@ def adjusted_placement_pose(args, poses, model, limits):
     from trace_perimeter import JOINTS, joint_vector, plan_line
     from pick_block import plan_pick
 
-    # Derive the destination from its teaching, stack height, and local placement corrections.
     destination = f"{args.drop[0]},{args.drop[1]}"
     board = json.loads(args.workspace.read_text())["board"]
     placed = corrected_pose(
@@ -134,7 +116,6 @@ def adjusted_placement_pose(args, poses, model, limits):
     row_offset = adjustments["drop_row_offset"]
     column_offset = adjustments["drop_column_offset"]
 
-    # Combine stack height and calibrated release-height correction in millimeters.
     height_mm = args.drop_layer * 25.4 + adjustments["drop_raise_mm"]
     column_shift_mm = adjustments["column_shift_mm"]
     stack_forward_mm = adjustments["stack_forward_mm"]
@@ -143,18 +124,16 @@ def adjusted_placement_pose(args, poses, model, limits):
         clearance = float(placed.get("lift_mm", 40)) - height_mm
 
         if clearance < 5:
-            raise ValueError("Increase --lift-mm to provide at least 5 mm above the stack placement.")
+            raise ValueError("Increase --lift-mm to clear the stack by 5 mm")
 
         placed["lift_mm"] = clearance
         base_joints = joint_vector(placed["grasp"])
         base_pose = model.forward_kinematics(base_joints)
 
-        # Use adjacent taught centers to express position offsets in the real board directions.
         correction = np.zeros(3)
         board = json.loads(args.workspace.read_text())["board"]
 
         for axis, offset, count in ((0, row_offset, board["rows"]), (1, column_offset, board["columns"])):
-            # Positive row direction points away from row 0 toward row 2.
             shift_mm = column_shift_mm if axis == 1 else stack_forward_mm
 
             if not offset and not shift_mm:
@@ -167,14 +146,14 @@ def adjusted_placement_pose(args, poses, model, limits):
             neighbor_keys = [f"{cell[0]},{cell[1]}" for cell in (before, after)]
 
             if any(cell not in poses for cell in neighbor_keys):
-                raise ValueError(f"Offset requires taught neighboring cells {neighbor_keys}.")
+                raise ValueError("Teach neighboring cells before adding offsets")
 
             points = [model.forward_kinematics(joint_vector(poses[cell]["grasp"]))[:3, 3] for cell in neighbor_keys]
             direction = (points[1] - points[0])[:2]
             length = np.linalg.norm(direction)
 
             if length < 0.001:
-                raise ValueError("Taught neighbors are too close to determine correction direction.")
+                raise ValueError("Saved neighboring cells are too close")
 
             correction[:2] += offset * direction + shift_mm / 1000 * direction / length
 
@@ -195,18 +174,14 @@ def adjusted_placement_pose(args, poses, model, limits):
         angle = np.arccos(np.clip((np.trace(base_pose[:3, :3].T @ stacked_pose[:3, :3]) - 1) / 2, -1, 1))
 
         if angle > np.deg2rad(3):
-            raise ValueError("Stack placement changes the taught wrist orientation by more than 3 degrees.")
+            raise ValueError("Stack placement tilts the wrist over 3 degrees")
 
         placed["grasp"] = dict(placed["grasp"])
         placed["grasp"].update({f"{name}.pos": float(value) for name, value in zip(JOINTS, stacked_joints)})
         print(
-            f"Destination ({destination}) layer {args.drop_layer}: "
-            f"placement raised {height_mm:g} mm above its taught board pose; "
-            f"XY correction {correction[0]*1000:+.1f}, {correction[1]*1000:+.1f} mm."
+            f'Destination ({destination}): layer {args.drop_layer}, height {height_mm:g}mm'
         )
 
-    # Empty neighboring cells do not remove the need to square the cube with
-    # the board. Solve destination heading in the base frame even in that case.
     placed = orient_grasp(
         placed,
         tuple(args.drop),
@@ -240,22 +215,21 @@ def prepare(args, key, output):
     from trace_perimeter import JOINTS, joint_limits, joint_vector, plan_line, read_pose
     from cartesian_approach import level_route, turn_route
 
-    # Calculate reachable grasp, hover, turn, and transfer targets before requesting ROS trajectories.
     poses = json.loads(args.pickup_poses.read_text())
 
     if key not in poses:
-        raise ValueError(f"Cell ({key}) needs a taught grasp. Run pick_block.py with --teach-grasp.")
+        raise ValueError(f'Teach a grip for cell ({key}) first')
 
     limits = joint_limits(URDF)
     model = RobotKinematics(str(URDF), target_frame_name="gripper_frame_link", joint_names=list(JOINTS))
     board = calibrated_board(json.loads(args.workspace.read_text())["board"], args.workspace.parent)
     directions = jaw_directions(poses, board, model)
     print(
-        "Jaw alignment reference: "
+        "Jaw direction: "
         + (
-            "physically taught board orientation"
+            "saved alignment"
             if "_jaw_reference_column" in board
-            else "estimated from modeled cell positions; use calibrate_board_orientation.py to measure it"
+            else "estimated from saved cells"
         ),
         flush=True,
     )
@@ -272,7 +246,6 @@ def prepare(args, key, output):
             load_corrections(args.workspace.parent),
         )
 
-    # Prefer the taught heading unless neighboring cubes require a particular opening axis.
     pickup_axis = args.pick_opening_axis or min(
         directions,
         key=lambda axis: heading_error_degrees(
@@ -321,7 +294,7 @@ def prepare(args, key, output):
 
     if args.current_start:
         start = joint_vector(read_pose(args.port, args.robot_id))
-        print("Using measured arm joints as the MoveIt start state.")
+        print("Using the current arm position")
     else:
         start = joint_vector(json.loads(args.corner_poses.read_text())["origin"])
 
@@ -329,7 +302,6 @@ def prepare(args, key, output):
         json.dumps({"origin": {f"{n}.pos": float(q) for n, q in zip(JOINTS, start)}}, indent=2) + "\n"
     )
 
-    # Name stage endpoints so planning and replay can verify their ordering and joins.
     joint_targets = {
         "origin": start,
         "standoff": standoff,
@@ -338,7 +310,6 @@ def prepare(args, key, output):
     }
 
     def before_translation(joints, cell, axis, preferred):
-        # Finish board-relative jaw alignment at clearance before translating toward a cube.
         turn_pose = {
             "grasp": {f"{n}.pos": float(q) for n, q in zip(JOINTS, joints)},
             "lift_mm": 40,
@@ -350,7 +321,6 @@ def prepare(args, key, output):
         )
 
     def pickup_path(anchor):
-        # Set height first, then turn and translate so the approach does not dip while changing heading.
         current_pose = model.forward_kinematics(anchor)
         clearance_point = current_pose[:3, 3].copy()
         clearance_point[2] = model.forward_kinematics(standoff)[2, 3]
@@ -373,14 +343,13 @@ def prepare(args, key, output):
         route = level_route(turned, standoff, directions[pickup_axis], model, limits)
         return cleared, turned, route, turn
 
-    # Try a raised staging alternative when a direct level approach cannot be solved.
     automatic_start = False
 
     try:
         cleared, turned, route, turn = pickup_path(start)
     except ValueError as direct_error:
-        print(f"Direct level approach unavailable: {direct_error}", flush=True)
-        print("Finding an automatic raised staging pose; no manual positioning needed.", flush=True)
+        print("Direct approach unavailable; trying another start", flush=True)
+        print("Finding a clear starting position", flush=True)
         candidates = []
 
         if args.corner_poses.exists():
@@ -405,18 +374,16 @@ def prepare(args, key, output):
 
             joint_targets["auto_start"] = cleared
             automatic_start = True
-            print(f"Automatic start: move to raised staging near {label}, then turn and approach.", flush=True)
+            print("Using another clear starting position", flush=True)
             break
         else:
             raise ValueError(
-                "No reachable automatic staging approach was found within joint limits. "
-                "No hardware movement was sent; check the taught workspace and clearance."
+                "No reachable starting position found"
             ) from direct_error
 
     joint_targets["clearance"] = cleared
     joint_targets["orient_pickup"] = turned
 
-    # Keep the reachable joint routes as guides for the later MoveIt Cartesian requests.
     transits = {"Standoff": route, "OrientPickup": turn}
     alignment = {label: directions[pickup_axis].tolist() for label in ("OrientPickup", "Standoff", "Descent", "Lift")}
     destination = None
@@ -425,12 +392,10 @@ def prepare(args, key, output):
         destination = f"{args.drop[0]},{args.drop[1]}"
 
         if destination not in poses:
-            raise ValueError(f"Destination cell ({destination}) needs a taught grasp.")
+            raise ValueError(f'Teach a grip for destination ({destination}) first')
 
         placed, above = adjusted_placement_pose(args, poses, model, limits)
 
-        # Never lower a held cube to travel height over its source stack. Raise
-        # the destination hover to the higher of the two clearances instead.
         above_pose = model.forward_kinematics(above)
         lift_z = model.forward_kinematics(joint_targets["lift"])[2, 3]
 
@@ -478,7 +443,7 @@ def prepare(args, key, output):
 
     for name, joints in joint_targets.items():
         if np.any(joints < limits[0]) or np.any(joints > limits[1]):
-            raise ValueError(f"{name} target is outside the URDF joint limits.")
+            raise ValueError(f'{name} exceeds motor limits')
 
     output.write_text(
         json.dumps(
@@ -507,7 +472,7 @@ def prepare(args, key, output):
         )
         + "\n"
     )
-    print(f"Prepared ({key}) targets for MoveIt at {output}.")
+    print(f'Prepared move for cell ({key})')
 
 
 def plan(args, key, source):
@@ -517,13 +482,11 @@ def plan(args, key, source):
     from moveit_msgs.msg import DisplayTrajectory
     from rclpy.qos import QoSProfile, DurabilityPolicy
 
-    # Validate exported targets in the ROS environment and reject partial or misaligned trajectories.
     targets = json.loads(source.read_text())
 
     if targets["cell"] != key:
-        raise ValueError(f"Target file contains ({targets['cell']}), expected ({key}).")
+        raise ValueError("Target file has the wrong cell")
 
-    # Keep calibrated motor opening values separate from the gripper angle used by the ROS model.
     jaw = None
 
     if args.export_grasp:
@@ -538,9 +501,8 @@ def plan(args, key, source):
         opened = cube_opening(opened, closed)
 
         if not 0 <= closed < opened <= 100:
-            raise ValueError("Invalid taught gripper openings. Expected 0 <= grasp < open <= 100.")
+            raise ValueError("Jaw opening must be wider than the grip")
 
-        # LeRobot uses a calibrated 0–100 opening scale for the gripper.
         jaw = {"open": opened, "close": cube_grasp(closed)}
 
     names = targets["joint_names"]
@@ -555,9 +517,8 @@ def plan(args, key, source):
     }
 
     if len(names) != len(expected) or set(names) != expected:
-        raise ValueError("Target file must contain the five SO-101 arm joints.")
+        raise ValueError("Target file needs all five arm motors")
 
-    # Validate all exported joint targets before contacting a planner service.
     bounds = {j.attrib["name"]: j.find("limit").attrib for j in root.findall("joint") if j.attrib["name"] in expected}
 
     for label in q:
@@ -567,10 +528,9 @@ def plan(args, key, source):
             not math.isfinite(v) or not float(bounds[n]["lower"]) <= v <= float(bounds[n]["upper"])
             for n, v in zip(names, values)
         ):
-            raise ValueError(f"Invalid joint target for {label}.")
+            raise ValueError(f'Invalid motor target for {label}')
 
     def state(positions, jaw_deg):
-        # Supply the gripper opening as well as the five arm joints for modeled collision checks.
         msg = RobotState()
         msg.joint_state.name = names + ["gripper"]
         msg.joint_state.position = list(positions) + [math.radians(jaw_deg)]
@@ -578,19 +538,18 @@ def plan(args, key, source):
         return msg
 
     def endpoint(trajectory, label):
-        # Carry each actual planned endpoint into the next stage to avoid discontinuous joins.
         path = trajectory.joint_trajectory
 
         if not path.points or len(path.joint_names) != len(names) or set(path.joint_names) != expected:
-            raise RuntimeError(f"{label} returned an empty or mismatched arm trajectory.")
+            raise RuntimeError(f'{label}: empty or invalid arm path')
 
         if len(path.points[-1].positions) != len(names) or not all(
             math.isfinite(value) for value in path.points[-1].positions
         ):
-            raise RuntimeError(f"{label} returned an invalid endpoint.")
+            raise RuntimeError(f'{label}: invalid end position')
 
         joints = dict(zip(path.joint_names, path.points[-1].positions))
-        print(f"{label}: {len(path.points)} planned points.", flush=True)
+        print(f'{label}: planned {len(path.points)} points', flush=True)
         return [joints[name] for name in names]
 
     rclpy.init()
@@ -600,32 +559,27 @@ def plan(args, key, source):
         node = rclpy.create_node("so101_board_pick_preview")
 
         def client(service_type, name):
-            # Require the requested MoveIt service before attempting this planning stage.
             connection = node.create_client(service_type, name)
 
             if not connection.wait_for_service(timeout_sec=5.0):
-                raise RuntimeError(f"{name} unavailable. Start the SO-101 MoveIt planning launch first.")
+                raise RuntimeError(f'{name} unavailable; start MoveIt')
 
             return connection
 
         def call(connection, request):
-            # Bound ROS waits so a lost service cannot leave planning indefinitely pending.
             future = connection.call_async(request)
             rclpy.spin_until_future_complete(node, future, timeout_sec=20.0)
 
             if not future.done():
                 connection.remove_pending_request(future)
-                raise RuntimeError(f"{connection.srv_name} timed out.")
+                raise RuntimeError(f'{connection.srv_name} timed out')
 
             return future.result()
 
         def check(code, label):
-            # Translate MoveIt failures into a stage-specific error before a plan can be exported.
             if code.val != MoveItErrorCodes.SUCCESS:
-                raise RuntimeError(f"MoveIt {label} failed (error {code.val}).")
+                raise RuntimeError(f'MoveIt {label} failed: code {code.val}')
 
-        # An older avoidance run can leave virtual cubes in a running MoveIt node.
-        # Remove only objects owned by that removed feature.
         from moveit_msgs.msg import CollisionObject, AttachedCollisionObject, PlanningSceneComponents
         from moveit_msgs.srv import GetPlanningScene, ApplyPlanningScene
 
@@ -636,7 +590,6 @@ def plan(args, key, source):
         )
         scene = call(scene_reader, scene_request).scene
 
-        # Remove obsolete virtual cube objects so stale scene state does not constrain this planning run.
         removals = [obj.id for obj in scene.world.collision_objects if obj.id.startswith("board_cube_")]
         attached_removals = [
             obj for obj in scene.robot_state.attached_collision_objects if obj.object.id.startswith("board_cube_")
@@ -661,34 +614,31 @@ def plan(args, key, source):
                 update.scene.robot_state.attached_collision_objects.append(obj)
 
             if not call(client(ApplyPlanningScene, "/apply_planning_scene"), update).success:
-                raise RuntimeError("Could not clear obsolete virtual cube obstacles.")
+                raise RuntimeError("Cannot clear old virtual cubes")
 
-            print(f"Cleared {len(removals) + len(attached_removals)} obsolete virtual cube obstacles.", flush=True)
+            print("Cleared old virtual cubes", flush=True)
 
         motion = client(GetMotionPlan, "/plan_kinematic_path")
         fk = client(GetPositionFK, "/compute_fk")
         cartesian = client(GetCartesianPath, "/compute_cartesian_path")
 
         def tool_pose(positions, jaw_deg):
-            # Use the same ROS robot model for checking poses and generating Cartesian requests.
             request = GetPositionFK.Request()
             request.header.frame_id = "base_link"
             request.fk_link_names = ["gripper_frame_link"]
             request.robot_state = state(positions, jaw_deg)
             reply = call(fk, request)
-            check(reply.error_code, "forward kinematics")
+            check(reply.error_code, "position check")
 
             if len(reply.pose_stamped) != 1:
-                raise RuntimeError("MoveIt did not return the tool pose.")
+                raise RuntimeError("MoveIt returned no gripper position")
 
             return reply.pose_stamped[0].pose
 
-        # Collect stages only after each returned path passes its geometry and heading checks.
         trajectories = []
         alignment = targets.get("jaw_alignment", {})
 
         def pose_heading_error(pose, direction):
-            # Extract the horizontal jaw axis from the tool quaternion for board-relative validation.
             rotation = pose.orientation
             heading = (
                 1 - 2 * (rotation.y**2 + rotation.z**2),
@@ -697,7 +647,6 @@ def plan(args, key, source):
             return heading_error_degrees(heading, direction)
 
         def check_heading(trajectory, label, jaw_deg):
-            # Check every returned sample because matching endpoint headings do not guarantee an aligned path.
             direction = alignment.get(label)
 
             if direction is None:
@@ -710,12 +659,10 @@ def plan(args, key, source):
 
                 if error > PLANNED_PATH_HEADING_TOLERANCE_DEG:
                     raise RuntimeError(
-                        f"{label} changes the planned jaw heading by {error:.2f} degrees "
-                        f"(limit {PLANNED_PATH_HEADING_TOLERANCE_DEG})."
+                        f'{label}: jaws turn {error:.2f} degrees off target'
                     )
 
         def check_turn(trajectory, start, jaw_deg):
-            # Keep the raised turning sweep near its starting center before approaching neighboring cubes.
             center = tool_pose(start, jaw_deg).position
 
             for point in trajectory.joint_trajectory.points:
@@ -724,25 +671,16 @@ def plan(args, key, source):
 
                 if math.hypot(position.x - center.x, position.y - center.y) > 0.015 or position.z < center.z - 0.004:
                     raise RuntimeError(
-                        "Pre-approach turn leaves its raised staging area. " "Start from a clear downward hover pose."
+                        "Turn leaves the clear area; start above the board"
                     )
 
         def aligned_transit(label, start, target, jaw_deg):
-            """Build reachable FK waypoints with analytic wrist compensation.
-
-            MoveIt validates the Cartesian path and collisions, then times it.
-            A plain joint-space interpolation can skew the jaws mid-approach
-            even when the start and finish have identical board headings.
-            """
-
-            # Guide MoveIt with reachable poses while compensating wrist roll throughout the transfer.
             direction = alignment[label]
             roll_index = names.index("wrist_roll")
             count = max(2, math.ceil(max(abs(a - b) for a, b in zip(start, target)) / math.radians(0.25)))
             waypoints = []
             previous = list(start)
 
-            # Prefer the precomputed reachable joint curve when it matches this stage start and finish.
             stored = targets.get("transit_waypoints_rad", {}).get(label)
 
             if stored is not None:
@@ -754,12 +692,12 @@ def plan(args, key, source):
                     )
                     for point in stored
                 ):
-                    raise ValueError(f"Invalid level approach waypoints for {label}.")
+                    raise ValueError(f'{label}: invalid approach points')
 
                 if max(abs(a - b) for a, b in zip(stored[0], start)) > math.radians(0.2) or max(
                     abs(a - b) for a, b in zip(stored[-1], target)
                 ) > math.radians(0.2):
-                    raise ValueError(f"Level approach endpoints do not match {label}.")
+                    raise ValueError(f'{label}: approach endpoints do not match')
 
                 refined = refine_transit_knots(stored)
                 waypoints = [tool_pose(point, jaw_deg) for point in refined[1:]]
@@ -786,15 +724,13 @@ def plan(args, key, source):
                 )
 
                 if max(abs(a - b) for a, b in zip(positions, previous)) > math.radians(3):
-                    raise RuntimeError(f"{label} needs an abrupt wrist correction; no path was exported.")
+                    raise RuntimeError(f'{label}: wrist turn is too sudden')
 
                 waypoints.append(tool_pose(positions, jaw_deg))
                 previous = positions
 
-            # Preserve the exact precomputed hover endpoint for descent.
             waypoints.append(tool_pose(target, jaw_deg))
 
-            # Request collision checking along the full Cartesian route rather than accepting endpoint reachability.
             spec = GetCartesianPath.Request()
             spec.header.frame_id = "base_link"
             spec.group_name = args.group
@@ -818,8 +754,7 @@ def plan(args, key, source):
 
             if not 0.999 <= reply.fraction <= 1:
                 raise RuntimeError(
-                    f"MoveIt completed {reply.fraction:.1%} of the board-aligned {label}. "
-                    "No partial trajectory will be executed."
+                    f'{label}: path incomplete ({reply.fraction:.1%})'
                 )
 
             check_heading(reply.solution, label, jaw_deg)
@@ -832,14 +767,13 @@ def plan(args, key, source):
                     pose = tool_pose([values[name] for name in names], jaw_deg)
 
                     if abs(pose.position.z - height) > 0.003:
-                        raise RuntimeError(f"{label} lowers during cross-board travel; no path exported.")
+                        raise RuntimeError(f'{label}: arm lowers while crossing the board')
 
             trajectories.append(reply.solution)
-            print(f"{label}: level travel above the grid with wrist compensation.", flush=True)
+            print(f'{label}: level path ready', flush=True)
             return endpoint(reply.solution, label)
 
         def move_to_joints(label, start, target, jaw_deg):
-            # Select constrained transit or general joint planning according to the stage requirements.
             if label in ("Standoff", "Transfer") and label in alignment:
                 return aligned_transit(label, start, target, jaw_deg)
 
@@ -859,7 +793,7 @@ def plan(args, key, source):
                     or max(abs(a - b) for a, b in zip(stored[0], start)) > math.radians(0.2)
                     or max(abs(a - b) for a, b in zip(stored[-1], target)) > math.radians(0.2)
                 ):
-                    raise ValueError(f"Invalid raised turn waypoints for {label}.")
+                    raise ValueError(f'{label}: invalid turn points')
 
                 turn_request = GetCartesianPath.Request()
                 turn_request.header.frame_id = "base_link"
@@ -880,14 +814,13 @@ def plan(args, key, source):
 
                 if not 0.999 <= reply.fraction <= 1:
                     raise RuntimeError(
-                        f"MoveIt completed {reply.fraction:.1%} of the raised {label}; no partial turn exported."
+                        f'{label}: turn incomplete ({reply.fraction:.1%})'
                     )
 
                 check_turn(reply.solution, start, jaw_deg)
                 trajectories.append(reply.solution)
                 return endpoint(reply.solution, label)
 
-            # Use OMPL for general repositioning when this stage does not have a prepared constrained route.
             request = GetMotionPlan.Request()
             spec = request.motion_plan_request
             spec.group_name = args.group
@@ -949,7 +882,6 @@ def plan(args, key, source):
                 setattr(request, setting, 0.1)
 
         def vertical_stage(label, start, target_pose, jaw_deg):
-            # Reject partial vertical motion or orientation changes before adding it to the executable sequence.
             request.start_state = state(start, jaw_deg)
             request.waypoints = [target_pose]
             reply = call(cartesian, request)
@@ -957,7 +889,7 @@ def plan(args, key, source):
 
             if not 0.999 <= reply.fraction <= 1.0:
                 raise RuntimeError(
-                    f"MoveIt completed {reply.fraction:.1%} of {label}. " "No partial trajectory will be executed."
+                    f'{label}: path incomplete ({reply.fraction:.1%})'
                 )
 
             path = reply.solution.joint_trajectory
@@ -971,21 +903,18 @@ def plan(args, key, source):
                     math.hypot(actual.position.x - target_pose.position.x, actual.position.y - target_pose.position.y)
                     > line_limit
                 ):
-                    raise RuntimeError(f"{label} deviates more than {line_limit*1000:g} mm from its vertical line.")
+                    raise RuntimeError(f'{label}: sideways drift exceeds {line_limit * 1000:g} mm')
 
-                # Cartesian interpolation preserves the jaw heading; explicitly
-                # reject unexpected orientation changes alongside neighboring cubes.
                 a, b = actual.orientation, target_pose.orientation
                 dot = abs(a.x * b.x + a.y * b.y + a.z * b.z + a.w * b.w)
 
                 if 2 * math.acos(min(1.0, dot)) > math.radians(5):
-                    raise RuntimeError(f"{label} changes jaw orientation by more than 5 degrees.")
+                    raise RuntimeError(f'{label}: jaws turn over 5 degrees')
 
             end = endpoint(reply.solution, label)
             trajectories.append(reply.solution)
             return end
 
-        # Apply neighbor-aware clearance and pre-rotation before entering the pickup cell.
         guarded = targets.get("neighbor_aware", False)
         pre_rotate = targets.get("pre_rotate", False)
         start = q["origin"]
@@ -1000,10 +929,10 @@ def plan(args, key, source):
                 values = dict(zip(trajectories[-1].joint_trajectory.joint_names, point.positions))
 
                 if tool_pose([values[name] for name in names], args.mock_open_deg).position.z < floor:
-                    raise RuntimeError("Automatic staging path dips below its endpoint clearance; no movement sent.")
+                    raise RuntimeError("Starting path goes too low")
 
             prefix.append("AutoStart")
-            print("Arm will move automatically from its measured pose to raised staging.", flush=True)
+            print("Moving to a clear starting position", flush=True)
 
         if guarded:
             current_pose = tool_pose(start, args.mock_open_deg)
@@ -1013,7 +942,7 @@ def plan(args, key, source):
                 current_pose.position.z = clearance_z
                 start = vertical_stage("Clearance", start, current_pose, args.mock_open_deg)
                 prefix.append("Clearance")
-                print("Plan sets the travel height vertically before approaching the grid.", flush=True)
+                print("Setting height before crossing the board", flush=True)
 
         if pre_rotate:
             before_turn = start
@@ -1024,10 +953,10 @@ def plan(args, key, source):
                 pose_heading_error(tool_pose(start, args.mock_open_deg), alignment["OrientPickup"])
                 > PLANNED_HEADING_TOLERANCE_DEG
             ):
-                raise RuntimeError("Pickup turn did not reach the requested board heading.")
+                raise RuntimeError("Pickup jaws did not reach the right angle")
 
             prefix.append("OrientPickup")
-            print("Pickup turn finishes before translation to the block.", flush=True)
+            print("Pickup turn finishes before approach", flush=True)
 
         request.waypoints = [grasp_pose]
 
@@ -1048,8 +977,7 @@ def plan(args, key, source):
 
                     if tool_pose([values[name] for name in names], args.mock_open_deg).position.z < floor:
                         raise RuntimeError(
-                            "Pickup approach dips below raised clearance while turning. "
-                            "Raise the empty arm or change the obstructed grasp."
+                            "Pickup path goes too low"
                         )
 
             request.start_state = state(standoff, args.mock_open_deg)
@@ -1061,7 +989,7 @@ def plan(args, key, source):
                     math.hypot(above.x - grasp_pose.position.x, above.y - grasp_pose.position.y) > 0.002
                     or above.z - grasp_pose.position.z < 0.005
                 ):
-                    raise RuntimeError("Arm must be above the pickup XY before descending.")
+                    raise RuntimeError("Move above the cube before lowering")
 
             reply = call(cartesian, request)
             check(reply.error_code, "descent")
@@ -1072,15 +1000,13 @@ def plan(args, key, source):
             trajectories.pop()
             error = max(abs(actual - target) for actual, target in zip(standoff, q["standoff"]))
             print(
-                f"Attempt {attempt}/3: descent reached {reply.fraction:.1%}; "
-                f"standoff joint error {math.degrees(error):.3f}°.",
+                f'Try {attempt}/3: path {reply.fraction:.1%}, motor error {math.degrees(error):.3f}°',
                 flush=True,
             )
 
         if not 0.999 <= reply.fraction <= 1.0:
-            raise RuntimeError(f"MoveIt completed {reply.fraction:.1%} of the descent. Lift planning skipped.")
+            raise RuntimeError(f'Lowering path incomplete ({reply.fraction:.1%})')
 
-        # Carry the actual descent endpoint forward into lift planning to preserve stage continuity.
         grasp = endpoint(reply.solution, "Descent")
 
         if targets.get("level_approach"):
@@ -1089,7 +1015,7 @@ def plan(args, key, source):
                 position = tool_pose([values[name] for name in names], args.mock_open_deg).position
 
                 if math.hypot(position.x - grasp_pose.position.x, position.y - grasp_pose.position.y) > 0.002:
-                    raise RuntimeError("Pickup descent deviates from its vertical line by more than 2 mm.")
+                    raise RuntimeError("Pickup path drifts sideways over 2 mm")
 
         check_heading(reply.solution, "Descent", args.mock_open_deg)
         trajectories.append(reply.solution)
@@ -1108,7 +1034,7 @@ def plan(args, key, source):
 
         if not math.isfinite(rise) or rise <= 0 or abs(rise - requested_rise) > 0.006:
             raise RuntimeError(
-                f"Planned rise {rise * 1000:.1f} mm differs from the " f"requested {requested_rise * 1000:.1f} mm."
+                f'Lift height differs: {rise * 1000:.1f}mm planned, {requested_rise * 1000:.1f}mm requested'
             )
 
         labels = prefix + ["Standoff", "Descent", "Lift"]
@@ -1133,10 +1059,10 @@ def plan(args, key, source):
                     pose_heading_error(tool_pose(raised, lift_jaw), alignment["OrientPlace"])
                     > PLANNED_HEADING_TOLERANCE_DEG
                 ):
-                    raise RuntimeError("Placement turn did not reach the requested board heading.")
+                    raise RuntimeError("Placement jaws did not reach the right angle")
 
                 labels.append("OrientPlace")
-                print("Placement turn finishes before translation to the destination.", flush=True)
+                print("Placement turn finishes before approach", flush=True)
 
             transferred = move_to_joints("Transfer", raised, q["drop_standoff"], lift_jaw)
 
@@ -1149,8 +1075,7 @@ def plan(args, key, source):
 
                     if tool_pose([values[name] for name in names], lift_jaw).position.z < floor:
                         raise RuntimeError(
-                            "Transfer dips below the raised clearance while turning. "
-                            "Increase --lift-mm or change the obstructed grasp."
+                            "Transfer path goes too low; increase --lift-mm"
                         )
 
                 placed = vertical_stage("Place", transferred, tool_pose(q["place"], lift_jaw), lift_jaw)
@@ -1161,18 +1086,17 @@ def plan(args, key, source):
             joint_error = max(abs(actual - target) for actual, target in zip(placed, q["place"]))
 
             if joint_error > math.radians(0.2):
-                raise RuntimeError("Placement plan does not reach the taught destination joints.")
+                raise RuntimeError("Placement misses the saved destination")
 
             above_pose = tool_pose(transferred, lift_jaw)
             placed_pose = tool_pose(placed, lift_jaw)
             lower_mm = (above_pose.position.z - placed_pose.position.z) * 1000
 
             if not math.isfinite(lower_mm) or lower_mm < 5:
-                raise RuntimeError("Destination approach does not lower at least 5 mm to the taught grasp.")
+                raise RuntimeError("Placement must lower at least 5 mm")
 
             print(
-                f"Placement lowers {lower_mm:.1f} mm to the taught board-level pose "
-                f"at ({targets['destination']}), layer {targets.get('drop_layer', 0)}.",
+                f"Lowering {lower_mm:.1f}mm at ({targets['destination']})",
                 flush=True,
             )
             retreat_pose = tool_pose(placed, args.mock_open_deg)
@@ -1184,12 +1108,11 @@ def plan(args, key, source):
             check(reply.error_code, "vertical retreat")
 
             if not 0.999 <= reply.fraction <= 1.0:
-                raise RuntimeError(f"MoveIt completed {reply.fraction:.1%} of the vertical retreat.")
+                raise RuntimeError(f'Upward path incomplete ({reply.fraction:.1%})')
 
             endpoint(reply.solution, "Retreat")
             check_heading(reply.solution, "Retreat", args.mock_open_deg)
 
-            # Verify the full modeled retreat stays above the release point.
             path = reply.solution.joint_trajectory
 
             for point in path.points:
@@ -1200,14 +1123,14 @@ def plan(args, key, source):
                 )
 
                 if sideways > 0.004:
-                    raise RuntimeError("Vertical retreat deviates more than 4 mm horizontally.")
+                    raise RuntimeError("Upward path drifts sideways over 4 mm")
 
             trajectories.append(reply.solution)
-            print(f"After release, retreat straight up {retreat_mm:.1f} mm for the camera.", flush=True)
+            print(f'After release, move straight up {retreat_mm:.1f} mm', flush=True)
             labels.extend(["Transfer", "Place", "Retreat"])
 
-        print(f"Planned tool rise: {rise * 1000:.1f} mm.")
-        print(f"MoveIt planning preview passed for ({key}). No hardware commands sent.")
+        print(f'Planned lift: {rise * 1000:.1f} mm')
+        print(f'Plan ready for cell ({key}); no movement sent')
         export_path = args.export_empty or args.export_grasp
 
         if export_path:
@@ -1233,7 +1156,6 @@ def plan(args, key, source):
                     stages[-1]["points"][0]["seconds"] = 0.0
                     stages[-1]["points"].append({**stages[-1]["points"][0], "seconds": 0.2})
 
-            # Export the replay metadata together with the validated stage trajectories.
             data = {
                 "cell": key,
                 "drop_layer": targets.get("drop_layer", 0),
@@ -1253,7 +1175,7 @@ def plan(args, key, source):
             with export_path.open("x") as output:
                 json.dump(data, output, allow_nan=False)
 
-            print(f"Saved {'empty-gripper' if jaw is None else 'grasp'} trajectory to {export_path}.")
+            print(f'Saved move plan to {export_path}')
 
         if args.display:
             publisher = node.create_publisher(
@@ -1266,9 +1188,8 @@ def plan(args, key, source):
             message.trajectory_start = state(q["origin"], args.mock_open_deg)
             message.trajectory = trajectories
             publisher.publish(message)
-            print("Published preview to /display_planned_path. Open RViz and press Ctrl+C when done.", flush=True)
+            print("Preview ready in RViz; Ctrl+C closes it", flush=True)
 
-            # Volatile subscribers joining late need a fresh copy.
             timer = node.create_timer(2.0, lambda: publisher.publish(message))
 
             try:
@@ -1283,63 +1204,62 @@ def plan(args, key, source):
 
 
 def main():
-    # Separate local target preparation from ROS planning so each uses its required Python environment.
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("row", type=int)
     parser.add_argument("column", type=int)
     modes = parser.add_mutually_exclusive_group(required=True)
-    modes.add_argument("--prepare", action="store_true", help="calculate targets using the local LeRobot model")
-    modes.add_argument("--plan", action="store_true", help="request three MoveIt plans in a ROS 2 environment")
+    modes.add_argument("--prepare", action="store_true", help="Prepare targets using the robot model")
+    modes.add_argument("--plan", action="store_true", help="Plan moves using ROS and MoveIt")
     parser.add_argument("--workspace", type=Path, default=SETUP / "workspace.json")
     parser.add_argument("--pickup-poses", type=Path, default=SETUP / "pickup_poses.json")
     parser.add_argument("--corner-poses", type=Path, default=SETUP / "perimeter_poses.json")
     parser.add_argument("--pick-layer", type=int, default=0, help="source cube layer")
     parser.add_argument(
-        "--pick-opening-axis", choices=("rows", "columns"), help="align pickup jaws with the unoccupied board axis"
+        "--pick-opening-axis", choices=("rows", "columns"), help="Align pickup jaws with the clear direction"
     )
     parser.add_argument(
-        "--drop-opening-axis", choices=("rows", "columns"), help="align placement jaws with the unoccupied board axis"
+        "--drop-opening-axis", choices=("rows", "columns"), help="Align placement jaws with the clear direction"
     )
     parser.add_argument(
         "--pick-from-placement",
         action="store_true",
-        help="pick from the calibrated position used by a previous placement",
+        help="Pick from a previously placed position",
     )
     parser.add_argument(
-        "--drop", nargs=2, type=int, metavar=("ROW", "COLUMN"), help="place at a taught destination cell"
+        "--drop", nargs=2, type=int, metavar=("ROW", "COLUMN"), help="Place at a saved destination cell"
     )
     parser.add_argument(
-        "--drop-row-offset", type=float, default=None, help="placement correction along taught rows, in cells"
+        "--drop-row-offset", type=float, default=None, help="Row offset in cells"
     )
     parser.add_argument(
-        "--drop-column-offset", type=float, default=None, help="placement correction along taught columns, in cells"
+        "--drop-column-offset", type=float, default=None, help="Column offset in cells"
     )
     parser.add_argument(
         "--drop-row-raise-mm",
         type=float,
         default=None,
-        help="extra placement height per destination row (optional override)",
+        help="Extra height per row",
     )
     parser.add_argument(
-        "--drop-raise-mm", type=float, default=None, help="extra release height above the selected layer"
+        "--drop-raise-mm", type=float, default=None, help="Extra release height"
     )
     parser.add_argument(
-        "--drop-layer", type=int, default=0, help="number of existing 1-inch cubes below the placed cube (default 0)"
+        "--drop-layer", type=int, default=0, help="Cubes below the destination layer"
     )
-    parser.add_argument("--lift-mm", type=float, help="clearance above source and destination grasps")
-    parser.add_argument("--targets", type=Path, help="path to the intermediate target JSON")
+    parser.add_argument("--lift-mm", type=float, help="Lift height above pickup and placement")
+    parser.add_argument("--targets", type=Path, help="Target file path")
     parser.add_argument(
-        "--current-start", action="store_true", help="with --prepare, read the arm's current pose over USB"
+        "--current-start", action="store_true", help="Read the current arm position during preparation"
     )
     parser.add_argument("--port", default="/dev/tty.usbmodem5B3E0906941")
     parser.add_argument("--robot-id", default="my_awesome_follower_arm")
     parser.add_argument("--group", default="manipulator")
-    parser.add_argument("--display", action="store_true", help="publish the validated plan for RViz")
+    parser.add_argument("--display", action="store_true", help="Show the planned path in RViz")
     exports = parser.add_mutually_exclusive_group()
-    exports.add_argument("--export-grasp", type=Path, help="export a plan with taught gripper commands")
-    exports.add_argument("--export-empty", type=Path, help="export a plan with the jaw open throughout")
-    parser.add_argument("--mock-open-deg", type=float, default=45.0, help="simulated jaw joint angle")
-    parser.add_argument("--mock-closed-deg", type=float, default=15.0, help="simulated jaw joint angle")
+    exports.add_argument("--export-grasp", type=Path, help="Save the plan with jaw commands")
+    exports.add_argument("--export-empty", type=Path, help="Save the plan with open jaws")
+    parser.add_argument("--mock-open-deg", type=float, default=45.0, help="Jaw angle used for planning")
+    parser.add_argument("--mock-closed-deg", type=float, default=15.0, help="Jaw angle used for planning")
     args = parser.parse_args()
 
     if args.prepare and args.drop_opening_axis is not None and args.drop is None:
@@ -1349,38 +1269,38 @@ def main():
         value is None or math.isfinite(value)
         for value in (args.drop_row_offset, args.drop_column_offset, args.drop_raise_mm, args.drop_row_raise_mm)
     ):
-        parser.error("Placement offsets must be finite.")
+        parser.error("Placement offsets need valid numbers")
 
     if (
         args.prepare
         and args.drop is None
         and any((args.drop_row_offset, args.drop_column_offset, args.drop_raise_mm, args.drop_row_raise_mm))
     ):
-        parser.error("Placement offsets require --drop.")
+        parser.error("Placement offsets need --drop")
 
     if args.pick_layer < 0:
-        parser.error("--pick-layer must be nonnegative")
+        parser.error("--pick-layer must be zero or higher")
 
     if args.drop_layer < 0 or (args.drop_layer and args.drop is None and args.prepare):
-        parser.error("--drop-layer must be nonnegative and requires --drop during preparation")
+        parser.error("--drop-layer needs --drop and a layer of zero or higher")
 
     if args.current_start and not args.prepare:
         parser.error("--current-start requires --prepare")
 
     if (args.display or args.export_empty or args.export_grasp) and not args.plan:
-        parser.error("--display and trajectory export require --plan")
+        parser.error("Preview and export need --plan")
 
     try:
         board = json.loads(args.workspace.read_text())["board"]
 
         if not (0 <= args.row < board["rows"] and 0 <= args.column < board["columns"]):
-            raise ValueError(f"Cell ({args.row},{args.column}) is outside the board.")
+            raise ValueError(f'Cell ({args.row},{args.column}) is outside the board')
 
         if args.drop is not None and not (0 <= args.drop[0] < board["rows"] and 0 <= args.drop[1] < board["columns"]):
-            raise ValueError("Destination cell is outside the board.")
+            raise ValueError("Destination is outside the board")
 
         if args.lift_mm is not None and (not math.isfinite(args.lift_mm) or args.lift_mm < 5):
-            raise ValueError("--lift-mm must be finite and at least 5.")
+            raise ValueError("--lift-mm must be at least 5")
 
         key = f"{args.row},{args.column}"
         targets = args.targets or Path(f"/tmp/so101-pick-{args.row}-{args.column}.json")
@@ -1389,16 +1309,16 @@ def main():
             prepare(args, key, targets)
         else:
             if not -10 <= args.mock_closed_deg < args.mock_open_deg <= 100:
-                raise ValueError("Mock jaw angles must be ordered within the model range of -10° to 100°.")
+                raise ValueError("Planning jaw angles must stay between -10 and 100 degrees")
 
             plan(args, key, targets)
     except KeyboardInterrupt:
         return
     except ImportError as error:
-        environment = "the LeRobot environment" if args.prepare else "a sourced ROS 2 environment with MoveIt 2"
-        parser.exit(1, f"Run this step in {environment}: {error}\n")
+        environment = "the robot setup" if args.prepare else "the robot setup"
+        parser.exit(1, "Use the matching Python setup for this step\n")
     except (OSError, ValueError, KeyError, RuntimeError) as error:
-        parser.exit(1, f"MoveIt pickup preview failed: {error}\n")
+        parser.exit(1, f"MoveIt pickup preview failed: {' '.join(str(error).split()[:6]).rstrip('.')}\n")
 
 
 if __name__ == "__main__":

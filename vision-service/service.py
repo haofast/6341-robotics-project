@@ -1,5 +1,3 @@
-"""Local vision/planning/execution service. Run with the LeRobot Python."""
-
 import argparse
 import asyncio
 from contextlib import asynccontextmanager, suppress
@@ -18,12 +16,10 @@ from block_planning import read_blocks, save_checkpoint
 from assembly_job import planner_blocks
 
 
-# Locate assembly workers and default job storage independently of the shell working directory.
 ROOT = Path(__file__).resolve().parent
 
 
 class Block(BaseModel):
-    # Bound the UI layout before the worker converts it into physical planning coordinates.
     model_config = ConfigDict(extra="forbid")
     color: Literal["red", "green", "blue"]
     posX: StrictInt = Field(ge=0, le=5)
@@ -32,26 +28,21 @@ class Block(BaseModel):
 
 
 class Layout(BaseModel):
-    # Validate the whole arrangement before reserving a robot job.
     model_config = ConfigDict(extra="forbid")
     blocks: list[Block] = Field(min_length=1, max_length=36)
 
     @model_validator(mode="after")
     def supported(self):
-        # Reuse planner support rules after converting the UI row/layer convention.
         read_blocks(planner_blocks(self.model_dump()), layers=2)
         return self
 
 
 class Confirmation(BaseModel):
-    # Require an explicit physical-board acknowledgement before resetting remembered stack state.
     confirmed: Literal[True]
 
 
 class Controller:
-    # Keep one owner for planning, execution, and stop state across concurrent HTTP requests.
     def __init__(self, settings):
-        # Group the worker handles and status flags used to serialize access to the physical robot.
         self.settings = settings
         self.root = Path(settings["jobs"])
         self.root.mkdir(parents=True, exist_ok=True)
@@ -60,19 +51,16 @@ class Controller:
         self.task = None
         self.job = None
 
-        # Keep planning and motion results separate so the UI can show each phase independently.
-        self.position = {"status": "pending", "message": "Submit a target layout to scan and plan."}
-        self.motion = {"status": "pending", "message": "No motion requested."}
+        self.position = {"status": "pending", "message": "Submit a layout to begin"}
+        self.motion = {"status": "pending", "message": "No movement requested"}
         self.consumed = False
         self.stopping = False
         self.shutting_down = False
 
     def active(self):
-        # Treat planning and replay alike as active work so a second request cannot take control.
         return self.task is not None and not self.task.done()
 
     async def worker(self, mode):
-        # Run blocking camera and robot work outside the HTTP event loop and retain its diagnostic log.
         log = self.job / "job.log"
 
         try:
@@ -91,13 +79,10 @@ class Controller:
                 )
                 code = await self.process.wait()
 
-            # Extract the worker result from its retained log for the polling endpoints.
             lines = log.read_text(errors="replace").strip().splitlines()
-            detail = lines[-1] if lines else f"Worker exited with code {code}."
+            detail = lines[-1] if lines else f'Worker stopped with code {code}'
 
             if code:
-                # Nested replay failures carry more useful detail than the
-                # assembly worker's final generic exit-code message.
                 failures = [
                     line
                     for line in lines
@@ -121,7 +106,7 @@ class Controller:
                     self.position = {
                         "status": "succeeded" if code == 0 else "failed",
                         "message": simulation
-                        + ("Camera scan and all motion plans are ready." if code == 0 else f"{detail} Log: {log}"),
+                        + ("Board checked; all moves planned" if code == 0 else f"{' '.join(detail.split()[:7]).rstrip('.')} Log: {log}"),
                     }
                 else:
                     self.motion = {
@@ -129,21 +114,21 @@ class Controller:
                         "message": simulation
                         + (
                             (
-                                "Simulation complete; no motors accessed."
+                                "Simulation complete"
                                 if self.settings["simulate"]
-                                else "All block moves completed. Arm parked at the supported rest; motor torque disabled."
+                                else "Cubes placed"
                             )
                             if code == 0 and not self.stopping
                             else (
-                                "Motion stopped. Reconcile the board before resetting and replanning."
+                                "Motion stopped; check the board and reset"
                                 if self.stopping
-                                else f"{detail} Log: {log}"
+                                else f"{' '.join(detail.split()[:7]).rstrip('.')} Log: {log}"
                             )
                         ),
                     }
         except Exception as error:
             async with self.lock:
-                result = {"status": "failed", "message": str(error)}
+                result = {"status": "failed", "message": " ".join(str(error).split()[:10]).rstrip(".")}
 
                 if mode == "plan":
                     self.position = result
@@ -153,21 +138,18 @@ class Controller:
             self.process = None
 
     async def stop(self):
-        # Signal the entire worker group and acknowledge only after nested robot work has stopped.
         async with self.lock:
             if (
                 self.motion["status"] not in ("pending", "running")
                 or not self.active()
                 or self.position["status"] != "succeeded"
             ):
-                raise HTTPException(409, "No robot motion is active.")
+                raise HTTPException(409, "Robot is not moving")
 
             self.stopping = True
             (self.job / "stop").touch()
             process = self.process
 
-            # Signal the entire worker group so nested replay/ROS helpers receive
-            # the stop too. Replay catches SIGINT, holds its measured pose, and disconnects.
             if process is not None and process.returncode is None:
                 try:
                     os.killpg(process.pid, signal.SIGINT)
@@ -179,7 +161,7 @@ class Controller:
                 await asyncio.wait_for(asyncio.shield(process.wait()), timeout=10)
             except asyncio.TimeoutError:
                 raise HTTPException(
-                    503, "Stop requested, but robot worker has not confirmed shutdown. Motion remains locked."
+                    503, "Waiting for robot stop; controls stay locked"
                 )
 
         if self.task is not None:
@@ -189,12 +171,10 @@ class Controller:
 
 
 def create_app(settings):
-    # Share one controller across endpoints so multiple browser tabs cannot submit competing moves.
     controller = Controller(settings)
 
     @asynccontextmanager
     async def lifespan(app):
-        # Shut down the worker before the HTTP service exits, including nested replay processes.
         yield
         controller.shutting_down = True
 
@@ -215,26 +195,24 @@ def create_app(settings):
             with suppress(asyncio.CancelledError):
                 await controller.task
 
-    app = FastAPI(title="Assembler Arm local vision service", lifespan=lifespan)
+    app = FastAPI(title="Assembler Arm robot service", lifespan=lifespan)
     app.state.controller = controller
 
     @app.post("/api/v1/position", status_code=204)
     async def position(payload: Layout):
-        # Create an isolated job and start planning only while the robot controller is idle.
         async with controller.lock:
             if controller.active() or controller.motion["status"] == "running":
-                raise HTTPException(409, "Planning or motion is active. Stop motion before submitting a new layout.")
+                raise HTTPException(409, "Robot busy")
 
-            # Give every submission its own files so target layouts and trajectories cannot overwrite one another.
             controller.job = controller.root / uuid.uuid4().hex
             controller.job.mkdir()
             save_checkpoint(controller.job / "target.json", payload.model_dump())
             save_checkpoint(controller.job / "settings.json", settings)
             controller.position = {
                 "status": "running",
-                "message": "Scanning the board, ordering blocks, and planning every motion.",
+                "message": "Checking the board and planning moves",
             }
-            controller.motion = {"status": "pending", "message": "Waiting for the complete motion plan."}
+            controller.motion = {"status": "pending", "message": "Waiting for planning to finish"}
             controller.consumed = False
             controller.stopping = False
             controller.task = asyncio.create_task(controller.worker("plan"))
@@ -243,23 +221,20 @@ def create_app(settings):
 
     @app.get("/api/v1/position/status")
     async def position_status():
-        # Return a snapshot so callers cannot mutate the controller status dictionary.
         return controller.position.copy()
 
     @app.get("/api/v1/motion/status")
     async def motion_status():
-        # Keep execution status independent of whether an earlier plan succeeded.
         return controller.motion.copy()
 
     @app.post("/api/v1/motion/start", status_code=204)
     async def start():
-        # Consume a ready plan exactly once to prevent replaying moves against an already changed board.
         async with controller.lock:
             if controller.position["status"] != "succeeded" or controller.active() or controller.consumed:
-                raise HTTPException(409, "No unused, fully completed motion plan is ready.")
+                raise HTTPException(409, "submit a layout first")
 
             controller.consumed = True
-            controller.motion = {"status": "running", "message": "Executing the planned block sequence."}
+            controller.motion = {"status": "running", "message": "Running the planned moves"}
             controller.task = asyncio.create_task(controller.worker("execute"))
 
         return Response(status_code=204)
@@ -268,12 +243,10 @@ def create_app(settings):
 
     @app.post("/api/v1/board/reset", status_code=204)
     async def reset(payload: Confirmation):
-        # Archive the ledger only after the operator acknowledges reconciling the physical cubes.
         async with controller.lock:
             if controller.active():
-                raise HTTPException(409, "Cannot reset board state during planning or motion.")
+                raise HTTPException(409, "Wait for the robot before resetting")
 
-            # Archive the old ledger for diagnosis rather than silently erasing its interrupted state.
             ledger = Path(settings["ledger"])
 
             if ledger.exists():
@@ -281,16 +254,15 @@ def create_app(settings):
 
             controller.position = {
                 "status": "pending",
-                "message": "Board reset. Place all cubes individually on the board and submit a target.",
+                "message": "Spread cubes out and submit again",
             }
-            controller.motion = {"status": "pending", "message": "No motion requested."}
+            controller.motion = {"status": "pending", "message": "No movement requested"}
             controller.consumed = True
 
         return Response(status_code=204)
 
     @app.get("/health")
     async def health():
-        # Report the selected setup and simulation mode without accessing cameras or motors.
         return {"status": "ok", "simulation": settings["simulate"], "setup": settings["setup"]}
 
     return app
@@ -299,31 +271,31 @@ def create_app(settings):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--setup", type=Path, default=ROOT / "setup-data/3x6-full")
-    parser.add_argument("--jobs", type=Path, help="job files directory (simulation uses a separate default)")
+    parser.add_argument("--jobs", type=Path, help="Folder for saved jobs")
     parser.add_argument("--port", default="/dev/tty.usbmodem5B3E0906941")
     parser.add_argument("--robot-id", default="my_awesome_follower_arm")
     parser.add_argument("--speed", type=float, default=30)
     parser.add_argument(
-        "--lift-mm", type=float, default=45, help="requested pickup/transfer clearance in mm (default 45)"
+        "--lift-mm", type=float, default=45, help="Lift height in mm; default 45"
     )
     parser.add_argument(
-        "--park-pose", type=Path, help="taught supported parking pose; defaults to SETUP/parking_pose.json"
+        "--park-pose", type=Path, help="Saved parking rest file"
     )
     parser.add_argument("--http-port", type=int, default=8001)
     parser.add_argument(
-        "--simulate", action="store_true", help="camera + ordering only; simulate execution without ROS or motors"
+        "--simulate", action="store_true", help="Test camera and planning without moving the robot"
     )
-    parser.add_argument("--image", type=Path, help="use a calibrated overhead image instead of the live camera")
+    parser.add_argument("--image", type=Path, help="Use a saved image for simulation")
     args = parser.parse_args()
 
     if not 0 < args.speed <= 30:
-        parser.error("--speed must be in (0,30]")
+        parser.error("Speed must be above zero, up to 30")
 
     if not math.isfinite(args.lift_mm) or args.lift_mm < 5:
-        parser.error("--lift-mm must be finite and at least 5")
+        parser.error("Lift height must be at least 5 mm")
 
     if args.image and not args.simulate:
-        parser.error("--image is for --simulate only; real execution uses a fresh camera scan")
+        parser.error("--image needs --simulate; real runs use the camera")
 
     if args.jobs is None:
         args.jobs = ROOT / ("setup-data/service-jobs-simulation" if args.simulate else "setup-data/service-jobs")

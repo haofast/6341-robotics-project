@@ -107,7 +107,7 @@ Retrieves the execution status of the active or most recent robot motion.
 
 ## Local integration behavior
 
-The calibrated workspace is 6 columns × 3 rows × 2 layers. Coordinates must be integers: `posX` 0–5 (column), `posY` 0–2 (row), `posZ` 0–1 (layer). Duplicate positions, unsupported upper cubes, unknown colors, and empty layouts return 400. All cubes seen on the board must be represented in the target with matching color counts; detection/count/planning failures are asynchronous and appear as `failed` in position status.
+The calibrated workspace is 6 columns × 3 rows × 2 layers. Coordinates must be integers: `posX` 0-5 (column), `posY` 0-2 (row), `posZ` 0-1 (layer). Duplicate positions, unsupported upper cubes, unknown colors, and empty layouts return 400. All cubes seen on the board must be represented in the target with matching color counts; detection/count/planning failures are asynchronous and appear as `failed` in position status.
 
 The existing robot scripts use `posY` for layer and `posZ` for row; the vision HTTP worker translates the wire payload once. Do not submit the robot scripts' example JSON directly as UI/API coordinates.
 

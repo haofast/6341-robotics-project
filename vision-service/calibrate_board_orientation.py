@@ -1,6 +1,4 @@
 #!/usr/bin/env python3
-"""Teach the actual board-relative jaw direction. Sends no movement commands."""
-
 import argparse
 import json
 import math
@@ -17,12 +15,11 @@ from trace_perimeter import JOINTS, joint_vector, read_pose
 
 
 def save_reference(setup, config, measured, axis, model, poses, robot_id):
-    # Tie the measured jaw heading to this board geometry so stale references are rejected.
     rotation = model.forward_kinematics(joint_vector(measured))[:3, :3]
     direction = rotation[:2, 0].copy()
 
     if not np.isfinite(rotation).all() or np.linalg.norm(direction) < 0.5:
-        raise ValueError("The jaw opening direction is too vertical. Point the gripper down and retry.")
+        raise ValueError("Point the jaws down and try again")
 
     direction /= np.linalg.norm(direction)
 
@@ -40,8 +37,8 @@ def save_reference(setup, config, measured, axis, model, poses, robot_id):
         "reference_axis": axis,
         "reference_joints": measured,
         "robot_id": robot_id,
-        "description": "Physically align jaw opening with the selected board axis. "
-        "This calibrates wrist orientation only; taught cell positions stay unchanged.",
+        "description": " "
+        ".",
     }
     path = setup / "gripper_orientation.json"
     pending = None
@@ -62,17 +59,13 @@ def save_reference(setup, config, measured, axis, model, poses, robot_id):
     yaw = math.degrees(math.atan2(direction[1], direction[0]))
     estimated = math.degrees(math.atan2(geometry["columns"][1], geometry["columns"][0]))
     difference = (yaw - estimated + 90) % 180 - 90
-    print(f"Saved physical board alignment to {path}.")
     print(
-        f"Model jaw heading for board columns: {yaw:+.2f} degrees; "
-        f"correction from estimated board heading: {difference:+.2f} degrees."
+        f'Jaw angle: {yaw:+.1f} degrees; change: {difference:+.1f} degrees'
     )
-    print("Pickup, pre-turn, transfer, and placement will use this reference. No hardware movement sent.")
     return data
 
 
 def main():
-    # Record a physically aligned gripper pose rather than assuming a wrist angle matches the board.
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--setup", type=Path, default=ROOT / "setup-data/3x6-full")
     parser.add_argument("--axis", choices=("rows", "columns"), default="columns")
@@ -82,7 +75,7 @@ def main():
         nargs=2,
         default=(0, 2),
         metavar=("ROW", "COLUMN"),
-        help="cell highlighted as a visual reference; arm movement is manual",
+        help="",
     )
     parser.add_argument("--no-camera", action="store_true")
     parser.add_argument("--port", default="/dev/tty.usbmodem5B3E0906941")
@@ -98,31 +91,24 @@ def main():
         poses = json.loads((args.setup / "pickup_poses.json").read_text())
 
         if not (0 <= args.cell[0] < config["board"]["rows"] and 0 <= args.cell[1] < config["board"]["columns"]):
-            raise ValueError("Reference cell is outside the board.")
-
-        print("Use teleoperation to hold the EMPTY open gripper above the board, pointing down.")
+            raise ValueError("Cell is outside the board")
 
         if args.axis == "columns":
             print(
-                "Align the GAP BETWEEN THE JAWS along the columns, toward columns 0 and 5. "
-                "The gripping faces should match the cube faces across that direction."
+                "Align the gap between the jaws"
             )
         else:
-            print("Align the GAP BETWEEN THE JAWS along the rows, toward rows 0 and 2.")
+            print("Align the gap between the jaws")
 
-        print("Judge alignment against the PHYSICAL squares; do not set the wrist motor to 90 degrees.")
-        print("Only one board-relative orientation reference is needed, not a pose at every cell.")
         model = RobotKinematics(str(URDF), target_frame_name="gripper_frame_link", joint_names=list(JOINTS))
         preview = Preview(args.setup / "workspace.json", not args.no_camera)
         preview.pause(
-            "Close teleoperation, then press Enter in the camera window to record alignment.", tuple(args.cell)
+            "Close manual control, then press Enter to save", tuple(args.cell)
         )
         measured = read_pose(args.port, args.robot_id, include_gripper=True)
         save_reference(args.setup, config, measured, args.axis, model, poses, args.robot_id)
     except (OSError, ImportError, KeyError, TypeError, ValueError, RuntimeError) as error:
-        parser.exit(1, f"Board orientation calibration stopped: {error}\n")
-    except (KeyboardInterrupt, EOFError):
-        parser.exit(130, "Board orientation calibration cancelled.\n")
+        parser.exit(1, f"Jaw alignment stopped: {' '.join(str(error).split()[:7]).rstrip('.')}\n")
     finally:
         if preview is not None:
             preview.close()

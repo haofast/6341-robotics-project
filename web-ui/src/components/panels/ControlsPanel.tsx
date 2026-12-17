@@ -5,7 +5,7 @@ import { Button } from "../ui/button";
 import { Card } from "../ui/card";
 import { workspaceState } from "@/state/workspace";
 import { getMotionStatus, getPositionStatus, postMotionStart, postMotionStop, postPosition,
-  resetBoard, type GetPositionStatusResponse } from "@/utilities/api";
+  resetBoard, shortMessage, type GetPositionStatusResponse } from "@/utilities/api";
 import { BlockUtil } from "@/utilities/block";
 
 type Log = { type: "info" | "warning" | "error"; timestamp: Date; text: string };
@@ -24,7 +24,7 @@ export function ControlsPanel() {
   const previous = useRef("");
 
   function report(message: string, type: Log["type"] = "info") {
-    setLogs((items) => [...items.slice(-59), { type, timestamp: new Date(), text: message }]);
+    setLogs((items) => [...items.slice(-59), { type, timestamp: new Date(), text: shortMessage(message) }]);
   }
 
   useEffect(() => {
@@ -43,7 +43,8 @@ export function ControlsPanel() {
         const signature = JSON.stringify([p, m]);
         if (signature !== previous.current) {
           previous.current = signature;
-          report(`${p.message} ${m.message}`, p.status === "failed" || m.status === "failed" ? "error" : "info");
+          report(p.message, p.status === "failed" ? "error" : "info");
+          report(m.message, m.status === "failed" ? "error" : "info");
         }
         if (p.status === "failed") autoStart.current = false;
         if (autoStart.current && p.status === "succeeded") {
@@ -53,16 +54,16 @@ export function ControlsPanel() {
           try {
             await postMotionStart();
             generation.current += 1;
-            setMotion({ status: "running", message: "Executing all planned moves." });
+            setMotion({ status: "running", message: "Running the planned moves" });
             workspaceState.locked = true;
-            report("Planning complete. Starting the block sequence.");
+            report("Plan ready; starting the moves");
           } catch (failure) {
             workspaceState.locked = false;
-            setError(String(failure));
+            setError(shortMessage(failure));
           } finally { requestPending.current = false; setBusy(false); }
         }
       } catch (failure) {
-        if (active) { setConnected(false); setError(String(failure)); }
+        if (active) { setConnected(false); setError(shortMessage(failure)); }
         // Keep the layout locked on disconnect if the robot may still be moving.
       } finally { polling = false; }
     }
@@ -81,11 +82,11 @@ export function ControlsPanel() {
       })) });
       generation.current += 1;
       autoStart.current = true;
-      setPlanning({ status: "running", message: "Scanning the physical board and planning all moves." });
-      setMotion({ status: "pending", message: "Will start automatically when planning completes." });
-      report("Target submitted. Keep the arm path clear; motion starts after planning.");
+      setPlanning({ status: "running", message: "Checking the board and planning moves" });
+      setMotion({ status: "pending", message: "Movement starts automatically after planning" });
+      report("Keep clear; movement starts after planning");
     } catch (failure) {
-      autoStart.current = false; workspaceState.locked = false; setError(String(failure));
+      autoStart.current = false; workspaceState.locked = false; setError(shortMessage(failure));
     } finally { requestPending.current = false; setBusy(false); }
   }
 
@@ -96,8 +97,8 @@ export function ControlsPanel() {
       await postMotionStart();
       generation.current += 1;
       workspaceState.locked = true;
-      setMotion({ status: "running", message: "Executing all planned moves." });
-    } catch (failure) { setError(String(failure)); }
+      setMotion({ status: "running", message: "Running the planned moves" });
+    } catch (failure) { setError(shortMessage(failure)); }
     finally { requestPending.current = false; setBusy(false); }
   }
 
@@ -108,19 +109,19 @@ export function ControlsPanel() {
       generation.current += 1;
       setMotion(await getMotionStatus());
       workspaceState.locked = false;
-      report("Motion halted. Motor torque remains enabled to support the arm.", "warning");
-    } catch (failure) { setError(String(failure)); }
+      report("Motion stopped; motors stay powered to support the arm", "warning");
+    } catch (failure) { setError(shortMessage(failure)); }
     finally { setBusy(false); }
   }
 
   async function reset() {
-    if (!window.confirm("Have you reconciled the physical board and placed ALL cubes separately on the board, with no stacks? This forgets the previous stack state.")) return;
+    if (!window.confirm("Cubes separated, no stacks? Reset forgets the saved board state")) return;
     setBusy(true); setError("");
     try {
       await resetBoard(); autoStart.current = false; generation.current += 1;
       setPlanning(undefined); setMotion(undefined); workspaceState.locked = false;
-      report("Physical board state reset. Submit a layout to scan again.");
-    } catch (failure) { setError(String(failure)); }
+      report("Board reset; submit a layout to scan again");
+    } catch (failure) { setError(shortMessage(failure)); }
     finally { setBusy(false); }
   }
 
@@ -128,14 +129,14 @@ export function ControlsPanel() {
     <Card className="fixed top-6 right-6 bottom-6 w-80 p-4 overflow-y-auto bg-background/75 backdrop-blur">
       <div className="space-y-2">
         <div className="text-[10px] tracking-widest">PLANNING: {planning?.status ?? "idle"}</div>
-        <p className="text-sm">{planning?.message ?? "Design your target layout, then submit it."}</p>
+        <p className="text-sm">{planning?.message ?? "Choose your layout, then submit"}</p>
         <div className="text-[10px] tracking-widest">MOTION: {motion?.status ?? "idle"}</div>
-        <p className="text-sm">{motion?.message ?? "No motion requested."}</p>
+        <p className="text-sm">{motion?.message ?? "No movement requested"}</p>
       </div>
       <hr />
       <Console logs={logs} />
       {error && <p role="alert" className="text-sm text-red-600">{error}</p>}
-      <p className="text-xs">Submitting scans the board, plans every move, then starts automatically. Keep the arm path clear.</p>
+      <p className="text-xs">Keep clear; submitting scans, plans, then starts the arm</p>
       <Button onClick={submit} disabled={!connected || busy || workspace.locked || !workspace.placedBlocks.length}>
         Submit and build
       </Button>

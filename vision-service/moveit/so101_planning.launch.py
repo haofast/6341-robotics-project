@@ -1,5 +1,3 @@
-"""Launch a standalone SO-101 MoveIt planner with no hardware controller."""
-
 from pathlib import Path
 import xml.etree.ElementTree as ET
 
@@ -12,7 +10,6 @@ from launch_ros.parameter_descriptions import ParameterValue
 
 
 def generate_launch_description():
-    # Launch planning and optional visualization without giving MoveIt a hardware executor.
     config_dir = Path(__file__).resolve().parent
     urdf = config_dir.parent / "models/so101/so101_wrist_flex_103.urdf"
     robot = ET.parse(urdf).getroot()
@@ -24,7 +21,6 @@ def generate_launch_description():
     arm = ET.SubElement(semantic, "group", name="manipulator")
     ET.SubElement(arm, "chain", base_link="base_link", tip_link="gripper_frame_link")
 
-    # Adjacent links share their joint geometry. Leave all other pairs enabled.
     for joint in robot.findall("joint"):
         ET.SubElement(
             semantic,
@@ -34,7 +30,6 @@ def generate_launch_description():
             reason="Adjacent",
         )
 
-    # Conservative limits for timing the planning preview, in radians/s and radians/s².
     joint_limits = {}
 
     for name in ("shoulder_pan", "shoulder_lift", "elbow_flex", "wrist_flex", "wrist_roll"):
